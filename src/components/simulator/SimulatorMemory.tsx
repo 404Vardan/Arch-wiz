@@ -31,7 +31,7 @@ export const SimulatorMemory: React.FC<SimulatorMemoryProps> = ({
     <group position={position} onClick={onInspect}>
       {/* 3D Silicon Housing */}
       <mesh position={[0, 0, 0]} castShadow receiveShadow>
-        <boxGeometry args={[3.3, 1.6, 0.5]} />
+        <boxGeometry args={[4.8, 1.9, 0.5]} />
         <meshStandardMaterial
           color="#151923"
           metalness={0.7}
@@ -42,25 +42,25 @@ export const SimulatorMemory: React.FC<SimulatorMemoryProps> = ({
       </mesh>
 
       {/* Top Gold Memory Bus Array */}
-      <mesh position={[0, 0.82, 0]}>
-        <boxGeometry args={[3.1, 0.05, 0.45]} />
+      <mesh position={[0, 0.97, 0]}>
+        <boxGeometry args={[4.7, 0.05, 0.45]} />
         <meshStandardMaterial color="#fbbf24" metalness={0.9} roughness={0.1} />
       </mesh>
 
       {/* Input Port Connector (Left side from PC) */}
-      <mesh position={[-1.68, 0, 0]} rotation={[0, 0, Math.PI / 2]}>
+      <mesh position={[-2.43, 0, 0]} rotation={[0, 0, Math.PI / 2]}>
         <cylinderGeometry args={[0.08, 0.08, 0.2, 16]} />
         <meshStandardMaterial color="#38bdf8" emissive="#38bdf8" emissiveIntensity={0.8} />
       </mesh>
 
       {/* Output Port Connector (Right side to IR) */}
-      <mesh position={[1.68, 0, 0]} rotation={[0, 0, Math.PI / 2]}>
+      <mesh position={[2.43, 0, 0]} rotation={[0, 0, Math.PI / 2]}>
         <cylinderGeometry args={[0.08, 0.08, 0.2, 16]} />
         <meshStandardMaterial color="#a855f7" emissive="#a855f7" emissiveIntensity={0.8} />
       </mesh>
 
       {/* High-Contrast Technical Label Overlay */}
-      <Html position={[0, 0, 0.28]} center transform distanceFactor={9} zIndexRange={[10, 40]}>
+      <Html position={[0, 0, 0.28]} center transform distanceFactor={7} zIndexRange={[10, 40]}>
         <div
           onClick={onInspect}
           style={{
@@ -88,7 +88,7 @@ export const SimulatorMemory: React.FC<SimulatorMemoryProps> = ({
                 letterSpacing: '0.05em'
               }}
             >
-              MAIN MEMORY // SRAM
+              MAIN MEMORY
             </span>
             <span
               style={{

@@ -33,7 +33,7 @@ export const SimulatorIR: React.FC<SimulatorIRProps> = ({
     <group position={position} onClick={onInspect}>
       {/* 3D Silicon Housing */}
       <mesh position={[0, 0, 0]} castShadow receiveShadow>
-        <boxGeometry args={[2.9, 1.5, 0.5]} />
+        <boxGeometry args={[4.3, 1.9, 0.5]} />
         <meshStandardMaterial
           color="#161922"
           metalness={0.7}
@@ -44,25 +44,25 @@ export const SimulatorIR: React.FC<SimulatorIRProps> = ({
       </mesh>
 
       {/* Gold Trim */}
-      <mesh position={[0, 0.77, 0]}>
-        <boxGeometry args={[2.7, 0.05, 0.45]} />
+      <mesh position={[0, 0.97, 0]}>
+        <boxGeometry args={[4.2, 0.05, 0.45]} />
         <meshStandardMaterial color="#fbbf24" metalness={0.9} roughness={0.1} />
       </mesh>
 
       {/* Input Port Connector (Left side from Memory) */}
-      <mesh position={[-1.48, 0, 0]} rotation={[0, 0, Math.PI / 2]}>
+      <mesh position={[-2.18, 0, 0]} rotation={[0, 0, Math.PI / 2]}>
         <cylinderGeometry args={[0.08, 0.08, 0.2, 16]} />
         <meshStandardMaterial color="#a855f7" emissive="#a855f7" emissiveIntensity={0.8} />
       </mesh>
 
       {/* Output Port Connector (Bottom side to Control Unit) */}
-      <mesh position={[0, -0.78, 0]}>
+      <mesh position={[0, -0.97, 0]}>
         <cylinderGeometry args={[0.08, 0.08, 0.2, 16]} />
         <meshStandardMaterial color="#ff6a00" emissive="#ff6a00" emissiveIntensity={0.8} />
       </mesh>
 
       {/* High-Contrast Technical Label Overlay */}
-      <Html position={[0, 0, 0.28]} center transform distanceFactor={9} zIndexRange={[10, 40]}>
+      <Html position={[0, 0, 0.28]} center transform distanceFactor={7} zIndexRange={[10, 40]}>
         <div
           onClick={onInspect}
           style={{

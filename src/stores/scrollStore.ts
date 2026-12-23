@@ -6,7 +6,6 @@ class ScrollStore {
   public targetProgress: number = 0;
   private listeners: Set<(progress: number) => void> = new Set();
   private isLerping: boolean = false;
-  private animFrameId: number | null = null;
 
   constructor() {
     if (typeof window !== 'undefined') {
@@ -15,56 +14,44 @@ class ScrollStore {
   }
 
   private init() {
-    const handleScroll = () => {
-      const scrollY =
-        window.scrollY ||
-        document.documentElement.scrollTop ||
-        document.body.scrollTop ||
-        0;
-      const docHeight = Math.max(
-        document.documentElement.scrollHeight,
-        document.body.scrollHeight,
-        document.scrollingElement ? document.scrollingElement.scrollHeight : 0
-      );
-      const maxScroll = docHeight - window.innerHeight;
-      if (maxScroll <= 0) return;
-      this.targetProgress = Math.min(1, Math.max(0, scrollY / maxScroll));
-      this.startLerpLoop();
-    };
-
-    window.addEventListener('scroll', handleScroll, { passive: true });
-    document.addEventListener('scroll', handleScroll, { passive: true });
+    window.addEventListener('scroll', this.sync, { passive: true });
+    window.addEventListener('resize', this.sync, { passive: true });
   }
+
+  /** Reads the current scroll position. Call once the page has its full height. */
+  public sync = () => {
+    const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
+    if (maxScroll <= 0) return;
+    this.setTarget(window.scrollY / maxScroll);
+  };
 
   private startLerpLoop() {
     if (this.isLerping) return;
     this.isLerping = true;
 
-    const loop = () => {
+    let previous = performance.now();
+    const loop = (now: number) => {
+      const dt = Math.max(0, now - previous) / 1000;
+      previous = now;
       const delta = this.targetProgress - this.currentProgress;
       if (Math.abs(delta) < 0.0002) {
         this.currentProgress = this.targetProgress;
         this.notifyListeners();
         this.isLerping = false;
-        this.animFrameId = null;
         return;
       }
 
-      this.currentProgress += delta * 0.12;
+      this.currentProgress += delta * (1 - Math.exp(-7.7 * dt));
       this.notifyListeners();
-      this.animFrameId = requestAnimationFrame(loop);
+      requestAnimationFrame(loop);
     };
 
-    this.animFrameId = requestAnimationFrame(loop);
+    requestAnimationFrame(loop);
   }
 
   public setTarget(val: number) {
     this.targetProgress = Math.min(1, Math.max(0, val));
     this.startLerpLoop();
-  }
-
-  public update(): number {
-    return this.currentProgress;
   }
 
   public subscribe(listener: (progress: number) => void): () => void {

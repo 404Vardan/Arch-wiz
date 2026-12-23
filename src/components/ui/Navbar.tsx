@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Volume2, VolumeX, Cpu, Gauge, HelpCircle } from 'lucide-react';
+import { getActiveSceneZone } from '../../data/sceneZones';
 import { audio } from '../../utils/audio';
 
 interface NavbarProps {
@@ -30,6 +31,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   return (
     <header
+      className="app-header"
       style={{
         position: 'fixed',
         top: 0,
@@ -46,7 +48,8 @@ export const Navbar: React.FC<NavbarProps> = ({
       }}
     >
       {/* Brand */}
-      <div
+      <button
+        aria-label="ARCH-VIZ, back to top"
         onClick={() => {
           audio.playClick();
           onNavigate(0);
@@ -55,7 +58,10 @@ export const Navbar: React.FC<NavbarProps> = ({
           display: 'flex',
           alignItems: 'center',
           gap: '12px',
-          cursor: 'pointer'
+          cursor: 'pointer',
+          background: 'none',
+          border: 'none',
+          textAlign: 'left'
         }}
       >
         <div
@@ -81,18 +87,19 @@ export const Navbar: React.FC<NavbarProps> = ({
           <span
             style={{
               fontFamily: "'JetBrains Mono', monospace",
-              fontSize: '9px',
-              color: '#6e7681',
+              fontSize: '10px',
+              color: '#8b949e',
               letterSpacing: '0.08em'
             }}
           >
             CPU VISUAL ANALYZER
           </span>
         </div>
-      </div>
+      </button>
 
       {/* Navigation Links */}
       <nav
+        className="app-nav"
         style={{
           display: 'flex',
           alignItems: 'center',
@@ -108,6 +115,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         ].map((item) => (
           <button
             key={item.label}
+            aria-current={getActiveSceneZone(item.target) === getActiveSceneZone(scrollProgress) ? 'true' : undefined}
             onClick={() => {
               audio.playClick();
               onNavigate(item.target);
@@ -115,7 +123,6 @@ export const Navbar: React.FC<NavbarProps> = ({
             style={{
               background: 'none',
               border: 'none',
-              color: '#9aa3af',
               fontFamily: "'JetBrains Mono', monospace",
               fontSize: '11px',
               letterSpacing: '0.1em',
@@ -124,8 +131,6 @@ export const Navbar: React.FC<NavbarProps> = ({
               padding: '6px 0',
               position: 'relative'
             }}
-            onMouseEnter={(e) => ((e.target as HTMLElement).style.color = '#ff6a00')}
-            onMouseLeave={(e) => ((e.target as HTMLElement).style.color = '#9aa3af')}
           >
             {item.label}
           </button>
@@ -134,6 +139,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
       {/* Right Actions: Benchmark, Quiz, Simulator Lab, Audio & Progress */}
       <div
+        className="app-actions"
         style={{
           display: 'flex',
           alignItems: 'center',
@@ -146,6 +152,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             audio.playClick();
             onOpenBenchmark();
           }}
+          aria-label="Benchmark"
           style={{
             display: 'inline-flex',
             alignItems: 'center',
@@ -155,7 +162,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             border: '1px solid rgba(255, 255, 255, 0.1)',
             color: '#d0d7de',
             fontFamily: "'JetBrains Mono', monospace",
-            fontSize: '10px',
+            fontSize: '11px',
             fontWeight: 500,
             borderRadius: '2px',
             cursor: 'pointer',
@@ -171,7 +178,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           }}
         >
           <Gauge size={12} />
-          <span>BENCHMARK</span>
+          <span className="nav-label">BENCHMARK</span>
         </button>
 
         {/* COA Quiz Trigger */}
@@ -180,6 +187,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             audio.playClick();
             onOpenQuiz();
           }}
+          aria-label="Quiz"
           style={{
             display: 'inline-flex',
             alignItems: 'center',
@@ -189,7 +197,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             border: '1px solid rgba(255, 255, 255, 0.1)',
             color: '#d0d7de',
             fontFamily: "'JetBrains Mono', monospace",
-            fontSize: '10px',
+            fontSize: '11px',
             fontWeight: 500,
             borderRadius: '2px',
             cursor: 'pointer',
@@ -205,7 +213,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           }}
         >
           <HelpCircle size={12} />
-          <span>QUIZ</span>
+          <span className="nav-label">QUIZ</span>
         </button>
 
         {/* Interactive 3D CPU Simulation Lab Trigger */}
@@ -224,7 +232,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             border: '1px solid #ff6a00',
             color: '#000000',
             fontFamily: "'JetBrains Mono', monospace",
-            fontSize: '10px',
+            fontSize: '11px',
             fontWeight: 700,
             letterSpacing: '0.04em',
             borderRadius: '2px',
@@ -258,7 +266,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             border: '1px solid rgba(255, 255, 255, 0.1)',
             color: '#d0d7de',
             fontFamily: "'JetBrains Mono', monospace",
-            fontSize: '10px',
+            fontSize: '11px',
             fontWeight: 500,
             borderRadius: '2px',
             cursor: 'pointer',
@@ -279,11 +287,12 @@ export const Navbar: React.FC<NavbarProps> = ({
         {/* Audio Mute/Unmute Toggle */}
         <button
           onClick={handleToggleMute}
+          aria-label={isMuted ? 'Unmute audio' : 'Mute audio'}
           title={isMuted ? 'Unmute Audio Engine' : 'Mute Audio Engine'}
           style={{
             background: 'rgba(255, 255, 255, 0.03)',
             border: '1px solid rgba(255, 255, 255, 0.08)',
-            color: isMuted ? '#6e7681' : '#ff6a00',
+            color: isMuted ? '#8b949e' : '#ff6a00',
             padding: '6px 8px',
             borderRadius: '2px',
             cursor: 'pointer',
@@ -291,28 +300,15 @@ export const Navbar: React.FC<NavbarProps> = ({
             alignItems: 'center',
             gap: '4px',
             fontFamily: "'JetBrains Mono', monospace",
-            fontSize: '10px'
+            fontSize: '11px'
           }}
         >
           {isMuted ? <VolumeX size={12} /> : <Volume2 size={12} />}
-          <span>{isMuted ? 'MUTE' : 'AUDIO'}</span>
+          <span className="nav-label">{isMuted ? 'MUTED' : 'AUDIO'}</span>
         </button>
 
         <div
-          style={{
-            fontFamily: "'JetBrains Mono', monospace",
-            fontSize: '10px',
-            color: '#6e7681',
-            padding: '4px 6px',
-            border: '1px solid rgba(255, 255, 255, 0.08)',
-            borderRadius: '2px',
-            background: 'rgba(255, 255, 255, 0.02)'
-          }}
-        >
-          REV 03
-        </div>
-
-        <div
+          className="nav-label"
           style={{
             fontFamily: "'JetBrains Mono', monospace",
             fontSize: '11px',

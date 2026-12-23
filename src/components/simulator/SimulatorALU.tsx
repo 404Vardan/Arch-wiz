@@ -38,8 +38,8 @@ export const SimulatorALU: React.FC<SimulatorALUProps> = ({
   return (
     <group position={position} onClick={onInspect}>
       {/* 3D ALU Chevron / Trapezoid Geometry */}
-      <mesh position={[0, 0, 0]} castShadow receiveShadow>
-        <cylinderGeometry args={[1.8, 1.2, 1.8, 4]} />
+      <mesh position={[0, 0, 0]} scale={[1.95, 1.65, 0.15]} castShadow receiveShadow>
+        <cylinderGeometry args={[1.8, 1.3, 1.8, 4]} />
         <meshStandardMaterial
           color="#181b24"
           metalness={0.8}
@@ -56,31 +56,31 @@ export const SimulatorALU: React.FC<SimulatorALUProps> = ({
       </mesh>
 
       {/* Input Port A (Top-Left from RegFile) */}
-      <mesh position={[-0.8, 0.95, 0]}>
+      <mesh position={[-1.2, 1.5, 0]}>
         <cylinderGeometry args={[0.08, 0.08, 0.2, 16]} />
         <meshStandardMaterial color="#ffd700" emissive="#ffd700" emissiveIntensity={0.8} />
       </mesh>
 
       {/* Input Port B (Top-Right from RegFile) */}
-      <mesh position={[0.8, 0.95, 0]}>
+      <mesh position={[1.2, 1.5, 0]}>
         <cylinderGeometry args={[0.08, 0.08, 0.2, 16]} />
         <meshStandardMaterial color="#38bdf8" emissive="#38bdf8" emissiveIntensity={0.8} />
       </mesh>
 
       {/* Control Input Port (Right side from CU ALUOp line) */}
-      <mesh position={[1.05, 0, 0]} rotation={[0, 0, Math.PI / 2]}>
+      <mesh position={[2.7, 0.1, 0]} rotation={[0, 0, Math.PI / 2]}>
         <cylinderGeometry args={[0.08, 0.08, 0.2, 16]} />
         <meshStandardMaterial color="#ff8533" emissive="#ff8533" emissiveIntensity={0.8} />
       </mesh>
 
-      {/* Output Port (Bottom to Write-back bus) */}
-      <mesh position={[0, -0.95, 0]}>
+      {/* Output Port (Left side to Write-back bus) */}
+      <mesh position={[-2.7, 0, 0]} rotation={[0, 0, Math.PI / 2]}>
         <cylinderGeometry args={[0.08, 0.08, 0.2, 16]} />
         <meshStandardMaterial color="#4ade80" emissive="#4ade80" emissiveIntensity={0.8} />
       </mesh>
 
       {/* High-Contrast Technical Label Overlay */}
-      <Html position={[0, 0, 0.28]} center transform distanceFactor={9} zIndexRange={[10, 40]}>
+      <Html position={[0, 0, 0.28]} center transform distanceFactor={7} zIndexRange={[10, 40]}>
         <div
           onClick={onInspect}
           style={{
@@ -141,7 +141,7 @@ export const SimulatorALU: React.FC<SimulatorALUProps> = ({
             <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '9.5px', color: '#94a3b8' }}>
               {stageIndex < 2
                 ? 'OPERANDS: STANDBY (A: --, B: --)'
-                : `OPERANDS: A = ${inputA || 20} (x1) | B = ${inputB || 22} (x2)`}
+                : `OPERANDS: A = ${inputA} (x1) | B = ${inputB} (x2)`}
             </div>
 
             {/* Arithmetic Result line */}
@@ -153,10 +153,10 @@ export const SimulatorALU: React.FC<SimulatorALUProps> = ({
                 color: stageIndex >= 3 ? '#4ade80' : '#64748b'
               }}
             >
-              {stageIndex < 2 && 'STANDBY // WAITING FOR REG READ'}
-              {stageIndex === 2 && 'LATCHED // READY FOR EXECUTE'}
-              {stageIndex === 3 && `${inputA || 20} + ${inputB || 22} = ${result || 42}`}
-              {stageIndex === 4 && `RESULT: 42 (COMMITTED TO x3)`}
+              {stageIndex < 2 && 'WAITING FOR OPERANDS'}
+              {stageIndex === 2 && 'OPERANDS LATCHED'}
+              {stageIndex === 3 && `${inputA} + ${inputB} = ${result}`}
+              {stageIndex === 4 && `RESULT: ${result} (COMMITTED TO x3)`}
             </div>
           </div>
 

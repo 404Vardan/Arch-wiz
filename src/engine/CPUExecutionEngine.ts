@@ -76,6 +76,7 @@ export class CPUExecutionEngine {
     };
 
     this.state = this.getInitialState();
+    this.setStage(0);
   }
 
   public getInitialState(): EngineState {
@@ -149,12 +150,24 @@ export class CPUExecutionEngine {
       this.instruction = { ...this.instruction, ...instruction };
     }
     this.state = this.getInitialState();
+    this.setStage(0);
+  }
+
+  /** Replays from FETCH so a jump gives the same state as stepping there. */
+  public setStage(stageIndex: number) {
+    const target = Math.max(0, Math.min(4, stageIndex));
+    for (let stage = 0; stage <= target; stage++) this.applyStage(stage);
     this.notify();
   }
 
-  public setStage(stageIndex: number) {
-    const clamped = Math.max(0, Math.min(4, stageIndex));
-    this.state.stageIndex = clamped;
+  private applyStage(clamped: number) {
+    // Work on a copy so snapshots already handed to subscribers never change
+    this.state = {
+      ...this.state,
+      registers: { ...this.state.registers },
+      memory: { ...this.state.memory },
+      stageIndex: clamped
+    };
 
     switch (clamped) {
       case 0: // FETCH
@@ -268,8 +281,8 @@ export class CPUExecutionEngine {
       case 3: // EXECUTE
         this.state.currentStage = 'EXECUTE';
         this.state.registers.x3 = 0; // x3 is STILL 0 until Write Back!
-        this.state.aluInputA = 20;
-        this.state.aluInputB = 22;
+        this.state.aluInputA = this.state.registers[this.instruction.rs1Name];
+        this.state.aluInputB = this.state.registers[this.instruction.rs2Name];
         this.state.aluResult = this.state.aluInputA + this.state.aluInputB; // 42
         this.state.flags = {
           zero: this.state.aluResult === 0,
@@ -297,10 +310,11 @@ export class CPUExecutionEngine {
 
       case 4: // WRITE_BACK
         this.state.currentStage = 'WRITE_BACK';
-        this.state.aluInputA = 20;
-        this.state.aluInputB = 22;
-        this.state.aluResult = 42;
-        this.state.registers[this.instruction.rdName] = 42; // x3 becomes 42 only during WRITE BACK!
+        this.state.aluInputA = this.state.registers[this.instruction.rs1Name];
+        this.state.aluInputB = this.state.registers[this.instruction.rs2Name];
+        this.state.aluResult = this.state.aluInputA + this.state.aluInputB;
+        this.state.flags = { zero: false, negative: false, carry: false, overflow: false };
+        this.state.registers[this.instruction.rdName] = this.state.aluResult; // x3 becomes 42 only during WRITE BACK!
         this.state.activeMicroOps = [
           `Write-Back Bus delivers result 42 to Register File Write Port`,
           'RegWrite asserted (1) for destination register rd = x3',
@@ -319,8 +333,6 @@ export class CPUExecutionEngine {
         this.state.isComplete = true;
         break;
     }
-
-    this.notify();
   }
 
   public step() {

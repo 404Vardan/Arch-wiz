@@ -7,13 +7,11 @@ import { ExecutionStage, ComponentId } from '../../types';
 interface DataFlowParticlesProps {
   currentStage: ExecutionStage | null;
   scrollProgress: number;
-  isExecuting: boolean;
 }
 
 export const DataFlowParticles: React.FC<DataFlowParticlesProps> = ({
   currentStage,
-  scrollProgress,
-  isExecuting
+  scrollProgress
 }) => {
   const pointsRef = useRef<THREE.Points>(null);
 
@@ -21,8 +19,8 @@ export const DataFlowParticles: React.FC<DataFlowParticlesProps> = ({
   const explosionFactor = Math.max(0, Math.min(1, (scrollProgress - 0.45) / (0.68 - 0.45)));
   const easedExplosion = explosionFactor * explosionFactor * (3 - 2 * explosionFactor);
 
-  // Only render particles if the architecture is exploded and either we are in execution scroll range or actively running instruction
-  const shouldRender = scrollProgress >= 0.58 || isExecuting;
+  // Only render particles if the architecture is exploded
+  const shouldRender = scrollProgress >= 0.58;
 
   // Active path sequence based on stage
   const currentPathEndpoints = useMemo<[ComponentId, ComponentId][]>(() => {

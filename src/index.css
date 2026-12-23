@@ -51,8 +51,6 @@ body {
   color: var(--text-primary);
   font-family: var(--font-body);
   overflow-x: hidden;
-  selection-background-color: var(--accent-orange);
-  selection-color: #000;
 }
 
 ::selection {
@@ -62,7 +60,8 @@ body {
 
 /* Custom minimal scrollbar */
 ::-webkit-scrollbar {
-  width: 5px;
+  width: 8px;
+  height: 8px;
 }
 ::-webkit-scrollbar-track {
   background: #08090a;
@@ -192,6 +191,129 @@ body {
   transform: translateY(-1px);
 }
 
+.btn-primary,
+.btn-secondary {
+  white-space: nowrap;
+}
+
+.btn-primary:disabled,
+.btn-secondary:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent-blue);
+  outline-offset: 2px;
+}
+
+/* Header */
+.app-header button {
+  white-space: nowrap;
+}
+
+.app-nav button {
+  color: var(--text-secondary);
+}
+
+.app-nav button:hover,
+.app-nav button[aria-current] {
+  color: var(--accent-orange) !important;
+}
+
+@media (max-width: 1200px) {
+  .app-header {
+    padding: 12px 20px !important;
+  }
+  .nav-label {
+    display: none;
+  }
+}
+
+@media (max-width: 860px) {
+  .app-header {
+    flex-wrap: wrap;
+    row-gap: 6px;
+    padding: 10px 12px 4px !important;
+    background: rgba(10, 11, 13, 0.92) !important;
+  }
+  .app-nav {
+    order: 3;
+    width: 100%;
+    gap: 12px !important;
+    justify-content: space-between;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .app-nav button {
+    font-size: 10px !important;
+    letter-spacing: 0.03em !important;
+  }
+  .app-actions {
+    gap: 5px !important;
+  }
+  .app-actions button {
+    padding: 7px 8px !important;
+  }
+  .app-header > button > div:last-child > span:last-child {
+    display: none;
+  }
+  .wide-only,
+  .sim-lab-optional {
+    display: none !important;
+  }
+  .sim-lab > header {
+    padding: 0 10px !important;
+    gap: 6px !important;
+  }
+  .sim-lab > header > :first-child > :first-child {
+    font-size: 12px !important;
+    letter-spacing: 0 !important;
+    gap: 5px !important;
+  }
+  /* Five stage tabs across a phone: number above name, no status icon */
+  .sim-stage {
+    padding: 7px 3px !important;
+    justify-content: center !important;
+  }
+  .sim-stage > :first-child {
+    flex-direction: column;
+    gap: 2px !important;
+  }
+  .sim-stage > :first-child > span:last-child {
+    font-size: 9px !important;
+  }
+  .sim-stage > :last-child {
+    display: none;
+  }
+  .hero-copy {
+    align-self: flex-start;
+    gap: 14px !important;
+    margin-top: 28px; /* clear the taller wrapped header */
+  }
+  .hero-copy > :last-child {
+    display: none !important;
+  }
+  .quiz-drawer {
+    left: 12px !important;
+    right: 12px !important;
+    bottom: 12px !important;
+    width: auto !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
 /* Animations */
 @keyframes pulseGlow {
   0%, 100% { opacity: 0.4; }
@@ -226,6 +348,11 @@ body {
 
 .edu-panel-dock * {
   min-width: 0;
+}
+
+/* Scroll the panel rather than squashing its sections */
+.edu-panel-dock > * {
+  flex-shrink: 0;
 }
 
 /* Tablet & Medium Desktop (1024px or below) */

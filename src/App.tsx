@@ -17,11 +17,15 @@ import { EXECUTION_STAGES } from './data/cpuData';
 import { ComponentId, ExecutionStage } from './types';
 import { audio } from './utils/audio';
 import { scrollStore } from './stores/scrollStore';
-import { getActiveSceneZone, isZoneActive } from './data/sceneZones';
+import { getActiveSceneZone, isZoneActive, SCENE_ZONES, SceneZoneId } from './data/sceneZones';
+
+const ZONE_HIGHLIGHTS: Partial<Record<SceneZoneId, ComponentId[]>> = {
+  CACHE: ['CACHE', 'MEMORY'],
+  PIPELINE: ['PIPELINE']
+};
 
 export const App: React.FC = () => {
   const [scrollProgress, setScrollProgress] = useState<number>(0);
-  const [targetProgress, setTargetProgress] = useState<number>(0);
   const [isLoaded, setIsLoaded] = useState<boolean>(false);
   const [activeComponentId, setActiveComponentId] = useState<ComponentId | null>(null);
   const [isSimulationLabOpen, setIsSimulationLabOpen] = useState<boolean>(false);
@@ -33,108 +37,82 @@ export const App: React.FC = () => {
   const [currentStageIndex, setCurrentStageIndex] = useState<number>(0);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
 
-  // Scroll container ref
-  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const activeZone = getActiveSceneZone(scrollProgress);
 
-  // Native scroll handler
+  // Three.js reads scrollStore every frame; React only re-renders on visible changes
   useEffect(() => {
-    const handleScroll = () => {
-      const scrollY =
-        window.scrollY ||
-        document.documentElement.scrollTop ||
-        document.body.scrollTop ||
-        0;
-      const docHeight = Math.max(
-        document.documentElement.scrollHeight,
-        document.body.scrollHeight,
-        document.scrollingElement ? document.scrollingElement.scrollHeight : 0
-      );
-      const maxScroll = docHeight - window.innerHeight;
-      if (maxScroll <= 0) return;
-      const progress = Math.min(1, Math.max(0, scrollY / maxScroll));
-      scrollStore.setTarget(progress);
-      setTargetProgress(progress);
-    };
-
-    window.addEventListener('scroll', handleScroll, { passive: true });
-    document.addEventListener('scroll', handleScroll, { passive: true });
-    return () => {
-      window.removeEventListener('scroll', handleScroll);
-      document.removeEventListener('scroll', handleScroll);
-    };
-  }, []);
-
-  // Smooth lerp loop: updates scrollStore at 60fps for Three.js, throttles React state to eliminate DOM lag
-  useEffect(() => {
-    let animFrame: number;
-    let lastReactProgress = 0;
-    const lerpLoop = () => {
-      const curr = scrollStore.update();
-      const diff = Math.abs(curr - lastReactProgress);
-      if (diff > 0.004 || (curr <= 0.001 && lastReactProgress !== 0) || (curr >= 0.999 && lastReactProgress !== 1)) {
-        lastReactProgress = curr;
-        setScrollProgress(curr);
+    let last = -1;
+    const unsubscribe = scrollStore.subscribe((progress) => {
+      const settled = progress === scrollStore.targetProgress;
+      const zoneChanged = getActiveSceneZone(progress) !== getActiveSceneZone(last);
+      if (progress !== last && (settled || zoneChanged || Math.abs(progress - last) > 0.004)) {
+        last = progress;
+        setScrollProgress(progress);
       }
-      animFrame = requestAnimationFrame(lerpLoop);
-    };
-    animFrame = requestAnimationFrame(lerpLoop);
-    return () => cancelAnimationFrame(animFrame);
+    });
+    scrollStore.sync();
+    return unsubscribe;
   }, []);
 
-  // Sync scroll with execution stages if user scrolls through the execution zone (0.65 -> 0.80)
+  const scrubbedStage = useRef(-1);
+
+  // Leaving a zone closes its inspector and stops its playback
   useEffect(() => {
-    if (!isPlaying && scrollProgress >= 0.65 && scrollProgress <= 0.80) {
-      const execT = (scrollProgress - 0.65) / (0.80 - 0.65);
-      const stageIdx = Math.min(
-        EXECUTION_STAGES.length - 1,
-        Math.max(0, Math.floor(execT * EXECUTION_STAGES.length))
-      );
-      setCurrentStageIndex(stageIdx);
-    }
-  }, [scrollProgress, isPlaying]);
+    setActiveComponentId(null);
+    setIsPlaying(false);
+    scrubbedStage.current = -1;
+  }, [activeZone]);
+
+  // Scrolling through the execution zone scrubs the stages. This must depend on scroll alone:
+  // pausing or picking a stage by hand must not snap back to the scroll position.
+  const isPlayingRef = useRef(isPlaying);
+  isPlayingRef.current = isPlaying;
+  useEffect(() => {
+    if (isPlayingRef.current || !isZoneActive(scrollProgress, 'EXECUTION')) return;
+    const { minProgress, maxProgress } = SCENE_ZONES.EXECUTION;
+    const t = (scrollProgress - minProgress) / (maxProgress - minProgress);
+    const stage = Math.min(EXECUTION_STAGES.length - 1, Math.floor(t * EXECUTION_STAGES.length));
+    if (stage === scrubbedStage.current) return; // still on the same scroll step
+    scrubbedStage.current = stage;
+    setCurrentStageIndex(stage);
+  }, [scrollProgress]);
 
   // Autoplay loop for execution demo with audio synchronization
   useEffect(() => {
     if (!isPlaying) return;
-    const interval = setInterval(() => {
-      setCurrentStageIndex((prev) => {
-        if (prev >= EXECUTION_STAGES.length - 1) {
-          setIsPlaying(false);
-          audio.playAluChime();
-          return prev;
-        }
-        audio.playStep();
-        if (prev + 1 === 3) {
-          audio.playAluChime();
-        }
-        return prev + 1;
-      });
+    if (currentStageIndex >= EXECUTION_STAGES.length - 1) {
+      setIsPlaying(false);
+      return;
+    }
+    const timer = setTimeout(() => {
+      const next = currentStageIndex + 1;
+      audio.playStep();
+      if (next === 3) audio.playAluChime();
+      setCurrentStageIndex(next);
     }, 1800);
-
-    return () => clearInterval(interval);
-  }, [isPlaying]);
+    return () => clearTimeout(timer);
+  }, [isPlaying, currentStageIndex]);
 
   // Programmatic scroll helper
   const scrollToProgress = useCallback((prog: number) => {
-    const docHeight = Math.max(
-      document.documentElement.scrollHeight,
-      document.body.scrollHeight,
-      document.scrollingElement ? document.scrollingElement.scrollHeight : 0
-    );
-    const maxScroll = docHeight - window.innerHeight;
-    const targetY = prog * maxScroll;
-    window.scrollTo({
-      top: targetY,
-      behavior: 'smooth'
-    });
+    const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    window.scrollTo({ top: prog * maxScroll, behavior: reduceMotion ? 'auto' : 'smooth' });
   }, []);
 
   // Current active execution stage
-  const currentStage: ExecutionStage = EXECUTION_STAGES[currentStageIndex].id;
-  const highlightedComponents = EXECUTION_STAGES[currentStageIndex].activeComponents;
+  const currentStage: ExecutionStage | null =
+    activeZone === 'EXECUTION' ? EXECUTION_STAGES[currentStageIndex].id : null;
+  const highlightedComponents: ComponentId[] =
+    activeZone === 'EXECUTION' ? EXECUTION_STAGES[currentStageIndex].activeComponents : ZONE_HIGHLIGHTS[activeZone] ?? [];
 
   // Hero opacity: 1.0 from 0 to 0.06, fades out smoothly to 0.0 by 0.12 (end of HERO zone)
   const heroOpacity = Math.max(0, Math.min(1, 1 - (scrollProgress - 0.05) / (0.12 - 0.05)));
+
+  const selectComponent = useCallback((id: ComponentId) => {
+    setIsQuizOpen(false);
+    setActiveComponentId(id);
+  }, []);
 
   // Are any full-screen or high-priority modals open?
   const isAnyModalOpen = isSimulationLabOpen || isSimulatorOpen || isBenchmarkOpen || isQuizOpen;
@@ -152,17 +130,20 @@ export const App: React.FC = () => {
         onOpenSimulationLab={() => setIsSimulationLabOpen(true)}
         onOpenSimulator={() => setIsSimulatorOpen(true)}
         onOpenBenchmark={() => setIsBenchmarkOpen(true)}
-        onOpenQuiz={() => setIsQuizOpen(true)}
+        onOpenQuiz={() => {
+          setActiveComponentId(null); // both dock to the bottom-right corner
+          setIsQuizOpen(true);
+        }}
       />
 
       {/* 3. 3D Studio Canvas Scene (Fixed Background Viewport) */}
       <StudioScene
         scrollProgress={scrollProgress}
         activeComponentId={activeComponentId}
-        onSelectComponent={(id) => setActiveComponentId(id)}
-        highlightedComponents={scrollProgress >= 0.65 ? highlightedComponents : []}
-        currentStage={scrollProgress >= 0.65 ? currentStage : null}
-        isExecuting={isPlaying || scrollProgress >= 0.65}
+        onSelectComponent={selectComponent}
+        highlightedComponents={highlightedComponents}
+        currentStage={currentStage}
+        isPaused={isSimulationLabOpen || isSimulatorOpen || isBenchmarkOpen}
       />
 
       {/* Dedicated Standalone 3D CPU Simulation Lab */}
@@ -183,7 +164,7 @@ export const App: React.FC = () => {
       <ComponentIndexOverlay
         scrollProgress={scrollProgress}
         activeComponentId={activeComponentId}
-        onSelectComponent={(id) => setActiveComponentId(id)}
+        onSelectComponent={selectComponent}
         isModalOpen={isAnyModalOpen || isInspectorOpen}
       />
 
@@ -191,7 +172,7 @@ export const App: React.FC = () => {
       <ComponentDetailsModal
         componentId={activeComponentId}
         onClose={() => setActiveComponentId(null)}
-        onSelectComponent={(id) => setActiveComponentId(id)}
+        onSelectComponent={selectComponent}
       />
 
       {/* Interactive Architecture Sandbox / Simulator Modal */}
@@ -216,10 +197,14 @@ export const App: React.FC = () => {
       <ExecutionSection
         currentStageIndex={currentStageIndex}
         isPlaying={isPlaying}
-        onPlayToggle={() => setIsPlaying(!isPlaying)}
-        onStep={() =>
-          setCurrentStageIndex((prev) => (prev + 1) % EXECUTION_STAGES.length)
-        }
+        onPlayToggle={() => {
+          if (!isPlaying && currentStageIndex === EXECUTION_STAGES.length - 1) setCurrentStageIndex(0);
+          setIsPlaying(!isPlaying);
+        }}
+        onStep={() => {
+          setIsPlaying(false);
+          setCurrentStageIndex((prev) => (prev + 1) % EXECUTION_STAGES.length);
+        }}
         onReset={() => {
           setIsPlaying(false);
           setCurrentStageIndex(0);
@@ -251,13 +236,12 @@ export const App: React.FC = () => {
         onExplore={() => scrollToProgress(0.55)}
         onViewExecution={() => scrollToProgress(0.72)}
         onResetToTop={() => scrollToProgress(0)}
-        onOpenSimulator={() => setIsSimulatorOpen(true)}
+        onOpenSimulationLab={() => setIsSimulationLabOpen(true)}
         isInspectorOpen={isInspectorOpen}
       />
 
       {/* 5. Virtual Scroll Track (480vh: fine-grained physical scroll resolution without excessive fatigue) */}
       <div
-        ref={scrollContainerRef}
         style={{
           width: '100%',
           height: '480vh',

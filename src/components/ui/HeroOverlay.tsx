@@ -28,10 +28,10 @@ export const HeroOverlay: React.FC<HeroOverlayProps> = ({
         zIndex: 10,
         display: 'flex',
         alignItems: 'center',
-        padding: '0 8vw'
+        padding: '88px max(20px, 8vw) 24px'
       }}
     >
-      <div style={{ maxWidth: '580px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
+      <div className="hero-copy" style={{ maxWidth: '580px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
         {/* Eyebrow */}
         <div
           style={{
@@ -53,7 +53,7 @@ export const HeroOverlay: React.FC<HeroOverlayProps> = ({
         <h1
           style={{
             fontFamily: "'Space Grotesk', sans-serif",
-            fontSize: 'clamp(48px, 6.5vw, 84px)',
+            fontSize: 'clamp(44px, min(6.5vw, 14vh), 84px)',
             fontWeight: 700,
             letterSpacing: '-0.03em',
             lineHeight: 0.95,
@@ -126,9 +126,9 @@ export const HeroOverlay: React.FC<HeroOverlayProps> = ({
             alignItems: 'center',
             gap: '12px',
             fontFamily: "'JetBrains Mono', monospace",
-            fontSize: '10px',
+            fontSize: '11px',
             letterSpacing: '0.12em',
-            color: '#57606a',
+            color: '#8b949e',
             textTransform: 'uppercase'
           }}
         >

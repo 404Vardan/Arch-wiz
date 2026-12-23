@@ -31,7 +31,7 @@ export const CPU_COMPONENTS: Record<string, CPUComponentData> = {
     color: '#252930',
     role: 'Opcode & Operand Latch',
     techSpecs: [
-      { label: 'Bit Field', value: 'Opcode[6] Rd[5] Rs[5] Rt[5]' },
+      { label: 'Bit Field', value: 'opcode[7] rd[5] rs1[5] rs2[5]' },
       { label: 'Input Source', value: 'Memory / Cache Data Bus' },
       { label: 'Direct Feed', value: 'Control Unit Decoder' }
     ],
@@ -78,7 +78,7 @@ export const CPU_COMPONENTS: Record<string, CPUComponentData> = {
     name: 'ALU',
     fullName: 'ARITHMETIC LOGIC UNIT',
     category: 'Core Execution',
-    description: 'Performs high-speed arithmetic (ADD, SUB) and logical (AND, OR, XOR) operations on processor data.',
+    description: 'Performs high-speed arithmetic (ADD, SUB) and logical (AND, OR, SLT) operations on processor data.',
     position: [-0.9, 0.12, 1.8],
     explodedPosition: [-1.3, 0.4, 1.9],
     size: [1.3, 0.32, 1.2],
@@ -103,7 +103,7 @@ export const CPU_COMPONENTS: Record<string, CPUComponentData> = {
     color: '#1c1f24',
     role: 'Instruction & Data Storage',
     techSpecs: [
-      { label: 'Architecture', value: 'Unified Von Neumann / Harvard' },
+      { label: 'Architecture', value: 'Shared Instruction & Data' },
       { label: 'Address Space', value: '4GB (32-bit)' },
       { label: 'Hierarchy Rank', value: 'Primary System RAM' }
     ],
@@ -122,8 +122,8 @@ export const CPU_COMPONENTS: Record<string, CPUComponentData> = {
     role: 'Latency Bridging Cache',
     techSpecs: [
       { label: 'Structure', value: 'Split L1 I-Cache & D-Cache' },
-      { label: 'Placement', value: '4-Way Set Associative' },
-      { label: 'Policy', value: 'Write-Through / Write-Back' }
+      { label: 'Placement', value: 'Direct-Mapped (4-set model)' },
+      { label: 'Policy', value: 'Refill on Miss' }
     ],
     connections: ['MEMORY', 'PC', 'REG_FILE']
   },
@@ -205,7 +205,7 @@ export const EXECUTION_STAGES: StageInfo[] = [
       r1: 20,
       r2: 22,
       r3: 0,
-      aluOp: 'ADD_PREPARE',
+      aluOp: 'ADD (WAITING)',
       aluResult: null,
       status: 'DECODING COMPLETE: ALUOp=ADD, RegWrite=1'
     },
@@ -241,7 +241,7 @@ export const EXECUTION_STAGES: StageInfo[] = [
       r1: 20,
       r2: 22,
       r3: 0,
-      aluOp: 'OPERANDS_LATCHED',
+      aluOp: 'A=20, B=22',
       aluResult: null,
       status: 'OPERANDS READ: x1 = 20, x2 = 22'
     },
@@ -368,6 +368,6 @@ export const PIPELINE_CYCLES: PipelineCycle[] = [
     i2: 'MEM',
     i3: 'EX',
     activeStage: 'First Instruction Completion',
-    description: 'Cycle 05: I1 completes write-back (R3 ← 42). 3 instructions in flight.'
+    description: 'Cycle 05: I1 completes write-back (x3 ← 42). 3 instructions in flight.'
   }
 ];

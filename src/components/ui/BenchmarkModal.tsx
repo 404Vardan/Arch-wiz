@@ -1,6 +1,9 @@
 import React, { useState } from 'react';
 import { X, Gauge, Zap, BarChart3, Clock, TrendingUp, ShieldAlert } from 'lucide-react';
 import { audio } from '../../utils/audio';
+import { amdahlSpeedup, CACHE_MISS_PENALTY, executionTimeMs, pipelinedCpi } from '../../engine/performanceModel';
+import { MISPREDICT_PENALTY } from '../../engine/pipelineModel';
+import { useDialog, useScrollLock } from '../../utils/useModal';
 
 interface BenchmarkModalProps {
   isOpen: boolean;
@@ -14,26 +17,25 @@ export const BenchmarkModal: React.FC<BenchmarkModalProps> = ({ isOpen, onClose 
   const [amdahlFraction, setAmdahlFraction] = useState<number>(70); // 70% of execution enhanced
   const [amdahlSpeedupFactor, setAmdahlSpeedupFactor] = useState<number>(4); // 4x speedup on enhanced portion
 
+  useDialog(isOpen, onClose);
+  useScrollLock(isOpen);
+
   if (!isOpen) return null;
 
   // Single-Cycle: Tclk = 850 ps (0.85 ns), CPI = 1.0
   const singleCycleTimeNs = 0.85;
   const singleCycleCPI = 1.0;
-  const singleCycleTotalMs = (instructionCount * singleCycleCPI * singleCycleTimeNs) / 1e6;
+  const singleCycleTotalMs = executionTimeMs(instructionCount, singleCycleCPI, singleCycleTimeNs);
 
   // Multi-Cycle: Tclk = 200 ps (0.20 ns), Average CPI = 4.2
   const multiCycleTimeNs = 0.20;
   const multiCycleCPI = 4.2;
-  const multiCycleTotalMs = (instructionCount * multiCycleCPI * multiCycleTimeNs) / 1e6;
+  const multiCycleTotalMs = executionTimeMs(instructionCount, multiCycleCPI, multiCycleTimeNs);
 
   // 5-Stage Pipelined (with forwarding): Tclk = 220 ps (0.22 ns)
-  // Effective CPI = 1.0 + (branchHazardRate% * 1 stall) + (cacheMissRate% * 15 cycles L2/RAM stall)
-  const pipeBaseCPI = 1.0;
-  const branchStallPenalty = (branchHazardRate / 100) * 1.5;
-  const cacheStallPenalty = (cacheMissRate / 100) * 12.0;
-  const pipelinedCPI = Number((pipeBaseCPI + branchStallPenalty + cacheStallPenalty).toFixed(2));
+  const pipelinedCPI = pipelinedCpi(cacheMissRate, branchHazardRate);
   const pipelinedTimeNs = 0.22;
-  const pipelinedTotalMs = (instructionCount * pipelinedCPI * pipelinedTimeNs) / 1e6;
+  const pipelinedTotalMs = executionTimeMs(instructionCount, pipelinedCPI, pipelinedTimeNs);
 
   // Speedup relative to Single-Cycle baseline
   const speedup = (singleCycleTotalMs / pipelinedTotalMs).toFixed(2);
@@ -44,11 +46,13 @@ export const BenchmarkModal: React.FC<BenchmarkModalProps> = ({ isOpen, onClose 
   // Amdahl's Law Interactive Model: Speedup = 1 / ((1 - f) + (f / s))
   const f = amdahlFraction / 100;
   const s = amdahlSpeedupFactor;
-  const amdahlOverallSpeedup = Number((1 / ((1 - f) + (f / s))).toFixed(2));
-  const amdahlTheoreticalMax = Number((1 / (1 - f)).toFixed(2));
+  const amdahlOverallSpeedup = amdahlSpeedup(f, s).toFixed(2);
+  const amdahlTheoreticalMax = (1 / (1 - f)).toFixed(2);
 
   return (
     <div
+      role="dialog"
+      aria-label="Performance benchmark"
       style={{
         position: 'fixed',
         inset: 0,
@@ -130,6 +134,8 @@ export const BenchmarkModal: React.FC<BenchmarkModalProps> = ({ isOpen, onClose 
           </div>
 
           <button
+            data-autofocus
+            aria-label="Close"
             onClick={() => {
               audio.playClick();
               onClose();
@@ -183,6 +189,7 @@ export const BenchmarkModal: React.FC<BenchmarkModalProps> = ({ isOpen, onClose 
                   min="10000"
                   max="500000"
                   step="10000"
+                  aria-label="Instruction count"
                   value={instructionCount}
                   onChange={(e) => setInstructionCount(Number(e.target.value))}
                   style={{ width: '100%', accentColor: '#ff6a00' }}
@@ -204,6 +211,7 @@ export const BenchmarkModal: React.FC<BenchmarkModalProps> = ({ isOpen, onClose 
                   min="0"
                   max="25"
                   step="1"
+                  aria-label="Cache miss rate"
                   value={cacheMissRate}
                   onChange={(e) => setCacheMissRate(Number(e.target.value))}
                   style={{ width: '100%', accentColor: '#38bdf8' }}
@@ -225,11 +233,16 @@ export const BenchmarkModal: React.FC<BenchmarkModalProps> = ({ isOpen, onClose 
                   min="0"
                   max="30"
                   step="2"
+                  aria-label="Branch mispredict rate"
                   value={branchHazardRate}
                   onChange={(e) => setBranchHazardRate(Number(e.target.value))}
                   style={{ width: '100%', accentColor: '#e5a93c' }}
                 />
               </div>
+            </div>
+
+            <div style={{ fontFamily: "'Inter', sans-serif", fontSize: '11px', color: '#8b949e', lineHeight: 1.5 }}>
+              Both rates are a share of all instructions and affect the pipelined design only: CPI = 1 + mispredicts × {MISPREDICT_PENALTY} cycles + misses × {CACHE_MISS_PENALTY} cycles. The other two datapaths assume ideal memory.
             </div>
 
             {/* Comparative Results Matrix */}
@@ -246,7 +259,7 @@ export const BenchmarkModal: React.FC<BenchmarkModalProps> = ({ isOpen, onClose 
               >
                 <span>DATAPATH TIMING COMPARISON</span>
                 <span>
-                  PIPELINE SPEEDUP: <strong style={{ color: '#ff6a00', fontSize: '14px' }}>{speedup}x</strong>
+                  PIPELINE SPEEDUP VS SINGLE-CYCLE: <strong style={{ color: '#ff6a00', fontSize: '14px' }}>{speedup}x</strong>
                 </span>
               </div>
 
@@ -264,7 +277,7 @@ export const BenchmarkModal: React.FC<BenchmarkModalProps> = ({ isOpen, onClose 
                     <span style={{ fontFamily: "'Space Grotesk', sans-serif", fontWeight: 700, fontSize: '13px', color: '#ffffff' }}>
                       1. Single-Cycle Datapath
                     </span>
-                    <span style={{ marginLeft: '10px', fontFamily: "'JetBrains Mono', monospace", fontSize: '10px', color: '#8b949e' }}>
+                    <span style={{ marginLeft: '10px', fontFamily: "'JetBrains Mono', monospace", fontSize: '11px', color: '#8b949e' }}>
                       t_clk = 850 ps (1.18 GHz) | CPI = 1.00
                     </span>
                   </div>
@@ -299,7 +312,7 @@ export const BenchmarkModal: React.FC<BenchmarkModalProps> = ({ isOpen, onClose 
                     <span style={{ fontFamily: "'Space Grotesk', sans-serif", fontWeight: 700, fontSize: '13px', color: '#ffffff' }}>
                       2. Multi-Cycle Datapath
                     </span>
-                    <span style={{ marginLeft: '10px', fontFamily: "'JetBrains Mono', monospace", fontSize: '10px', color: '#8b949e' }}>
+                    <span style={{ marginLeft: '10px', fontFamily: "'JetBrains Mono', monospace", fontSize: '11px', color: '#8b949e' }}>
                       t_clk = 200 ps (5.00 GHz) | CPI = 4.20
                     </span>
                   </div>
@@ -334,8 +347,8 @@ export const BenchmarkModal: React.FC<BenchmarkModalProps> = ({ isOpen, onClose 
                     <span style={{ fontFamily: "'Space Grotesk', sans-serif", fontWeight: 700, fontSize: '13px', color: '#ff6a00' }}>
                       3. 5-Stage Pipelined (With Forwarding & Cache Model)
                     </span>
-                    <span style={{ marginLeft: '10px', fontFamily: "'JetBrains Mono', monospace", fontSize: '10px', color: '#d0d7de' }}>
-                      t_clk = 220 ps (4.55 GHz) | Effective CPI = {pipelinedCPI}
+                    <span style={{ marginLeft: '10px', fontFamily: "'JetBrains Mono', monospace", fontSize: '11px', color: '#d0d7de' }}>
+                      t_clk = 220 ps (4.55 GHz) | Effective CPI = {pipelinedCPI.toFixed(2)}
                     </span>
                   </div>
                   <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '13px', fontWeight: 700, color: '#ff6a00' }}>
@@ -374,17 +387,17 @@ export const BenchmarkModal: React.FC<BenchmarkModalProps> = ({ isOpen, onClose 
                 <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '11px', color: '#38bdf8', fontWeight: 600 }}>
                   SECTION 2: AMDAHL'S LAW SPEEDUP CALCULATOR
                 </div>
-                <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '10px', color: '#8b949e', marginTop: '2px' }}>
+                <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '11px', color: '#8b949e', marginTop: '2px' }}>
                   Speedup = 1 / ((1 - f) + (f / s))
                 </div>
               </div>
 
               <div style={{ textAlign: 'right' }}>
-                <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '10px', color: '#8b949e' }}>OVERALL SPEEDUP: </span>
+                <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '11px', color: '#8b949e' }}>OVERALL SPEEDUP: </span>
                 <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '18px', fontWeight: 700, color: '#38bdf8' }}>
                   {amdahlOverallSpeedup}x
                 </span>
-                <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '10px', color: '#6e7681', marginLeft: '8px' }}>
+                <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '11px', color: '#8b949e', marginLeft: '8px' }}>
                   (Theoretical Limit: {amdahlTheoreticalMax}x)
                 </span>
               </div>
@@ -392,7 +405,7 @@ export const BenchmarkModal: React.FC<BenchmarkModalProps> = ({ isOpen, onClose 
 
             {/* Visual Stacked Execution Bar Comparison */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontFamily: "'JetBrains Mono', monospace", fontSize: '9px', color: '#8b949e' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontFamily: "'JetBrains Mono', monospace", fontSize: '10px', color: '#8b949e' }}>
                 <span>EXECUTION TIME FRACTION BREAKDOWN</span>
                 <span>BASELINE (100%) vs ACCELERATED ({((1 - f) * 100 + (f / s) * 100).toFixed(1)}%)</span>
               </div>
@@ -406,14 +419,14 @@ export const BenchmarkModal: React.FC<BenchmarkModalProps> = ({ isOpen, onClose 
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    fontSize: '8px',
+                    fontSize: '10px',
                     fontFamily: "'JetBrains Mono', monospace",
                     color: '#000000',
                     fontWeight: 700
                   }}
                   title={`Enhanced Portion: ${amdahlFraction}%`}
                 >
-                  ENHANCED ({amdahlFraction}%)
+                  {amdahlFraction >= 15 && `ENHANCED (${amdahlFraction}%)`}
                 </div>
                 <div
                   style={{
@@ -422,14 +435,14 @@ export const BenchmarkModal: React.FC<BenchmarkModalProps> = ({ isOpen, onClose 
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    fontSize: '8px',
+                    fontSize: '10px',
                     fontFamily: "'JetBrains Mono', monospace",
                     color: '#ffffff',
                     fontWeight: 600
                   }}
                   title={`Unenhanced Portion: ${100 - amdahlFraction}%`}
                 >
-                  UNENHANCED ({100 - amdahlFraction}%)
+                  {amdahlFraction <= 80 && `UNENHANCED (${100 - amdahlFraction}%)`}
                 </div>
               </div>
 
@@ -442,7 +455,7 @@ export const BenchmarkModal: React.FC<BenchmarkModalProps> = ({ isOpen, onClose 
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    fontSize: '8px',
+                    fontSize: '10px',
                     fontFamily: "'JetBrains Mono', monospace",
                     color: '#000000',
                     fontWeight: 700
@@ -458,14 +471,14 @@ export const BenchmarkModal: React.FC<BenchmarkModalProps> = ({ isOpen, onClose 
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    fontSize: '8px',
+                    fontSize: '10px',
                     fontFamily: "'JetBrains Mono', monospace",
                     color: '#ffffff',
                     fontWeight: 600
                   }}
                   title={`Unchanged time: ${((1 - f) * 100).toFixed(1)}%`}
                 >
-                  {(1 - f) * 100 > 8 ? `UNENHANCED (${(1 - f) * 100}%)` : ''}
+                  {(1 - f) * 100 > 8 ? `UNENHANCED (${100 - amdahlFraction}%)` : ''}
                 </div>
               </div>
             </div>
@@ -473,14 +486,14 @@ export const BenchmarkModal: React.FC<BenchmarkModalProps> = ({ isOpen, onClose 
             <div
               style={{
                 display: 'grid',
-                gridTemplateColumns: '1fr 1fr',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
                 gap: '16px'
               }}
             >
               {/* Fraction Enhanced f */}
               <div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
-                  <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '10px', color: '#8b949e' }}>
+                  <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '11px', color: '#8b949e' }}>
                     ENHANCED FRACTION f (%)
                   </span>
                   <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '11px', color: '#38bdf8', fontWeight: 600 }}>
@@ -492,6 +505,7 @@ export const BenchmarkModal: React.FC<BenchmarkModalProps> = ({ isOpen, onClose 
                   min="0"
                   max="95"
                   step="5"
+                  aria-label="Enhanced fraction"
                   value={amdahlFraction}
                   onChange={(e) => setAmdahlFraction(Number(e.target.value))}
                   style={{ width: '100%', accentColor: '#38bdf8' }}
@@ -501,7 +515,7 @@ export const BenchmarkModal: React.FC<BenchmarkModalProps> = ({ isOpen, onClose 
               {/* Speedup on fraction s */}
               <div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
-                  <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '10px', color: '#8b949e' }}>
+                  <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '11px', color: '#8b949e' }}>
                     ACCELERATOR SPEEDUP FACTOR s
                   </span>
                   <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '11px', color: '#38bdf8', fontWeight: 600 }}>
@@ -513,6 +527,7 @@ export const BenchmarkModal: React.FC<BenchmarkModalProps> = ({ isOpen, onClose 
                   min="1"
                   max="16"
                   step="1"
+                  aria-label="Accelerator speedup factor"
                   value={amdahlSpeedupFactor}
                   onChange={(e) => setAmdahlSpeedupFactor(Number(e.target.value))}
                   style={{ width: '100%', accentColor: '#38bdf8' }}
@@ -528,8 +543,8 @@ export const BenchmarkModal: React.FC<BenchmarkModalProps> = ({ isOpen, onClose 
             <div
               style={{
                 fontFamily: "'JetBrains Mono', monospace",
-                fontSize: '9px',
-                color: '#6e7681',
+                fontSize: '10px',
+                color: '#8b949e',
                 borderTop: '1px solid rgba(255, 255, 255, 0.06)',
                 paddingTop: '6px'
               }}

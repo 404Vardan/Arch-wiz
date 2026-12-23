@@ -1,6 +1,15 @@
 import React, { useState } from 'react';
 import { SkipForward, Layers, Zap, AlertTriangle, ShieldCheck, GitBranch, RefreshCw, CheckCircle2, XCircle, ArrowRight } from 'lucide-react';
 import { isZoneActive } from '../../data/sceneZones';
+import {
+  BranchOutcome,
+  BranchState,
+  HazardMode,
+  MISPREDICT_PENALTY,
+  nextBranchState,
+  PIPELINE_TIMELINES,
+  predictBranch
+} from '../../engine/pipelineModel';
 import { audio } from '../../utils/audio';
 
 interface PipelineSectionProps {
@@ -9,17 +18,31 @@ interface PipelineSectionProps {
 }
 
 type PipelineTab = 'DATA_HAZARDS' | 'BRANCH_PREDICTOR';
-type HazardMode = 'IDEAL' | 'STALL' | 'FORWARDING';
 
-// 2-Bit Saturating Branch Predictor States
-type BranchState = 0 | 1 | 2 | 3;
+const INSTRUCTIONS: Record<HazardMode, { label: string; color: string }[]> = {
+  IDEAL: [
+    { label: 'I1: ADD x1, x2, x3', color: '#ff8533' },
+    { label: 'I2: SUB x4, x9, x5', color: '#38bdf8' },
+    { label: 'I3: AND x6, x7, x8', color: '#9aa3af' }
+  ],
+  STALL: [
+    { label: 'I1: ADD x1, x2, x3', color: '#ff8533' },
+    { label: 'I2: SUB x4, x1, x5', color: '#38bdf8' },
+    { label: 'I3: AND x6, x7, x8', color: '#9aa3af' }
+  ],
+  FORWARDING: [
+    { label: 'I1: ADD x1, x2, x3', color: '#ff8533' },
+    { label: 'I2: SUB x4, x1, x5', color: '#38bdf8' },
+    { label: 'I3: AND x6, x7, x8', color: '#9aa3af' }
+  ]
+};
 
 interface BranchHistoryItem {
   id: number;
   fromState: BranchState;
   toState: BranchState;
-  action: 'TAKEN' | 'NOT_TAKEN';
-  predicted: 'TAKEN' | 'NOT_TAKEN';
+  action: BranchOutcome;
+  predicted: BranchOutcome;
   hit: boolean;
 }
 
@@ -33,8 +56,6 @@ export const PipelineSection: React.FC<PipelineSectionProps> = ({ scrollProgress
 
   // Branch Predictor State
   const [branchState, setBranchState] = useState<BranchState>(3); // Default Strongly Taken (11)
-  const [lastOutcome, setLastOutcome] = useState<'TAKEN' | 'NOT_TAKEN' | null>(null);
-  const [lastHit, setLastHit] = useState<boolean | null>(null);
   const [branchHistory, setBranchHistory] = useState<BranchHistoryItem[]>([]);
   const [stats, setStats] = useState({
     total: 0,
@@ -45,67 +66,9 @@ export const PipelineSection: React.FC<PipelineSectionProps> = ({ scrollProgress
 
   if (!isVisible) return null;
 
-  // Multi-instruction timing matrix mapping:
-  // Instruction 1: ADD R1, R2, R3 (writes R1 in WB)
-  // Instruction 2: SUB R4, R1, R5 (reads R1 in EX/ID)
-  // Instruction 3: AND R6, R7, R8 (independent)
-  const getStageAtCycle = (instId: number, cycle: number): { text: string; isStall: boolean; isBypass: boolean } => {
-    if (hazardMode === 'IDEAL') {
-      const stageIdx = cycle - instId; // 1-based: C1->I1=1(IF)
-      if (stageIdx < 0 || stageIdx > 4) return { text: '—', isStall: false, isBypass: false };
-      const STAGES = ['IF', 'ID', 'EX', 'MEM', 'WB'];
-      return { text: STAGES[stageIdx], isStall: false, isBypass: false };
-    }
-
-    if (hazardMode === 'STALL') {
-      if (instId === 1) {
-        const s = ['IF', 'ID', 'EX', 'MEM', 'WB'][cycle - 1];
-        return { text: s || '—', isStall: false, isBypass: false };
-      }
-      if (instId === 2) {
-        if (cycle === 1) return { text: '—', isStall: false, isBypass: false };
-        if (cycle === 2) return { text: 'IF', isStall: false, isBypass: false };
-        if (cycle === 3) return { text: 'NOP (STALL)', isStall: true, isBypass: false };
-        if (cycle === 4) return { text: 'NOP (STALL)', isStall: true, isBypass: false };
-        if (cycle === 5) return { text: 'ID', isStall: false, isBypass: false }; // reads R1 newly written by I1
-        if (cycle === 6) return { text: 'EX', isStall: false, isBypass: false };
-        if (cycle === 7) return { text: 'MEM', isStall: false, isBypass: false };
-        if (cycle === 8) return { text: 'WB', isStall: false, isBypass: false };
-        return { text: '—', isStall: false, isBypass: false };
-      }
-      // instId === 3
-      if (cycle < 6) return { text: '—', isStall: false, isBypass: false };
-      const s = ['IF', 'ID', 'EX'][cycle - 6];
-      return { text: s || '—', isStall: false, isBypass: false };
-    }
-
-    // FORWARDING MODE:
-    // I1: C1=IF, C2=ID, C3=EX, C4=MEM, C5=WB
-    // I2: C2=IF, C3=ID, C4=EX (receives bypass from I1 EX/MEM!), C5=MEM, C6=WB
-    // I3: C3=IF, C4=ID, C5=EX, C6=MEM, C7=WB
-    if (instId === 1) {
-      const s = ['IF', 'ID', 'EX', 'MEM', 'WB'][cycle - 1];
-      return { text: s || '—', isStall: false, isBypass: false };
-    }
-    if (instId === 2) {
-      if (cycle === 2) return { text: 'IF', isStall: false, isBypass: false };
-      if (cycle === 3) return { text: 'ID', isStall: false, isBypass: false };
-      if (cycle === 4) return { text: 'EX (BYPASS)', isStall: false, isBypass: true };
-      if (cycle === 5) return { text: 'MEM', isStall: false, isBypass: false };
-      if (cycle === 6) return { text: 'WB', isStall: false, isBypass: false };
-      return { text: '—', isStall: false, isBypass: false };
-    }
-    if (instId === 3) {
-      if (cycle === 3) return { text: 'IF', isStall: false, isBypass: false };
-      if (cycle === 4) return { text: 'ID', isStall: false, isBypass: false };
-      if (cycle === 5) return { text: 'EX', isStall: false, isBypass: false };
-      if (cycle === 6) return { text: 'MEM', isStall: false, isBypass: false };
-      if (cycle === 7) return { text: 'WB', isStall: false, isBypass: false };
-      return { text: '—', isStall: false, isBypass: false };
-    }
-
-    return { text: '—', isStall: false, isBypass: false };
-  };
+  const timeline = PIPELINE_TIMELINES[hazardMode];
+  const cycles = timeline[0].map((_, i) => i + 1);
+  const laneColumns = `minmax(118px, 1.6fr) repeat(${cycles.length}, minmax(38px, 1fr))`;
 
   const handleCycleChange = (c: number) => {
     audio.playClockTick();
@@ -114,23 +77,17 @@ export const PipelineSection: React.FC<PipelineSectionProps> = ({ scrollProgress
 
   const handleAdvance = () => {
     audio.playClockTick();
-    const maxC = hazardMode === 'STALL' ? 8 : 7;
-    setCycleNum((prev) => (prev >= maxC ? 1 : prev + 1));
+    setCycleNum((prev) => (prev >= cycles.length ? 1 : prev + 1));
   };
 
   const handleModeChange = (mode: HazardMode) => {
     audio.playClick();
     setHazardMode(mode);
-    setCycleNum(mode === 'FORWARDING' ? 4 : mode === 'STALL' ? 3 : 3);
+    setCycleNum(mode === 'FORWARDING' ? 4 : 3);
   };
 
-  // Branch Predictor logic
-  const getPrediction = (state: BranchState): 'TAKEN' | 'NOT_TAKEN' => {
-    return state >= 2 ? 'TAKEN' : 'NOT_TAKEN';
-  };
-
-  const executeBranch = (outcome: 'TAKEN' | 'NOT_TAKEN') => {
-    const predicted = getPrediction(branchState);
+  const executeBranch = (outcome: BranchOutcome) => {
+    const predicted = predictBranch(branchState);
     const isHit = predicted === outcome;
 
     if (isHit) {
@@ -139,27 +96,20 @@ export const PipelineSection: React.FC<PipelineSectionProps> = ({ scrollProgress
       audio.playCacheMiss();
     }
 
-    let nextState: BranchState = branchState;
-    if (outcome === 'TAKEN') {
-      nextState = Math.min(3, branchState + 1) as BranchState;
-    } else {
-      nextState = Math.max(0, branchState - 1) as BranchState;
-    }
+    const nextState = nextBranchState(branchState, outcome);
 
-    setLastOutcome(outcome);
-    setLastHit(isHit);
     setBranchState(nextState);
 
     setStats((prev) => ({
       total: prev.total + 1,
       hits: prev.hits + (isHit ? 1 : 0),
       flushes: prev.flushes + (isHit ? 0 : 1),
-      cyclesPenalized: prev.cyclesPenalized + (isHit ? 0 : 2)
+      cyclesPenalized: prev.cyclesPenalized + (isHit ? 0 : MISPREDICT_PENALTY)
     }));
 
     setBranchHistory((prev) => [
       {
-        id: Date.now(),
+        id: stats.total + 1,
         fromState: branchState,
         toState: nextState,
         action: outcome,
@@ -173,8 +123,6 @@ export const PipelineSection: React.FC<PipelineSectionProps> = ({ scrollProgress
   const resetBranchPredictor = () => {
     audio.playClick();
     setBranchState(3);
-    setLastOutcome(null);
-    setLastHit(null);
     setStats({ total: 0, hits: 0, flushes: 0, cyclesPenalized: 0 });
     setBranchHistory([]);
   };
@@ -229,7 +177,7 @@ export const PipelineSection: React.FC<PipelineSectionProps> = ({ scrollProgress
               border: `1px solid ${activeTab === 'DATA_HAZARDS' ? '#ff6a00' : 'rgba(255, 255, 255, 0.08)'}`,
               color: activeTab === 'DATA_HAZARDS' ? '#ff6a00' : '#8b949e',
               fontFamily: "'JetBrains Mono', monospace",
-              fontSize: '10px',
+              fontSize: '11px',
               fontWeight: 600,
               cursor: 'pointer',
               borderRadius: '2px',
@@ -253,7 +201,7 @@ export const PipelineSection: React.FC<PipelineSectionProps> = ({ scrollProgress
               border: `1px solid ${activeTab === 'BRANCH_PREDICTOR' ? '#ff6a00' : 'rgba(255, 255, 255, 0.08)'}`,
               color: activeTab === 'BRANCH_PREDICTOR' ? '#ff6a00' : '#8b949e',
               fontFamily: "'JetBrains Mono', monospace",
-              fontSize: '10px',
+              fontSize: '11px',
               fontWeight: 600,
               cursor: 'pointer',
               borderRadius: '2px',
@@ -274,12 +222,12 @@ export const PipelineSection: React.FC<PipelineSectionProps> = ({ scrollProgress
             border: '1px solid rgba(255, 106, 0, 0.3)',
             borderRadius: '2px',
             fontFamily: "'JetBrains Mono', monospace",
-            fontSize: '9px',
+            fontSize: '10px',
             color: '#ff6a00',
             fontWeight: 700
           }}
         >
-          {activeTab === 'DATA_HAZARDS' ? `CYCLE 0${cycleNum}` : '2-BIT FSM'}
+          {activeTab === 'DATA_HAZARDS' ? `CYCLE ${cycleNum} / ${cycles.length}` : '2-BIT FSM'}
         </div>
       </div>
 
@@ -291,7 +239,7 @@ export const PipelineSection: React.FC<PipelineSectionProps> = ({ scrollProgress
             <div
               style={{
                 fontFamily: "'JetBrains Mono', monospace",
-                fontSize: '9px',
+                fontSize: '10px',
                 letterSpacing: '0.12em',
                 color: '#ff6a00',
                 textTransform: 'uppercase'
@@ -328,7 +276,7 @@ export const PipelineSection: React.FC<PipelineSectionProps> = ({ scrollProgress
                 color: hazardMode === 'IDEAL' ? '#000000' : '#ffffff',
                 border: hazardMode === 'IDEAL' ? '1px solid #ff6a00' : '1px solid rgba(255, 255, 255, 0.08)',
                 fontFamily: "'JetBrains Mono', monospace",
-                fontSize: '9px',
+                fontSize: '10px',
                 fontWeight: 700,
                 cursor: 'pointer',
                 borderRadius: '2px',
@@ -346,7 +294,7 @@ export const PipelineSection: React.FC<PipelineSectionProps> = ({ scrollProgress
                 color: hazardMode === 'STALL' ? '#ffffff' : '#ffffff',
                 border: hazardMode === 'STALL' ? '1px solid #ef4444' : '1px solid rgba(255, 255, 255, 0.08)',
                 fontFamily: "'JetBrains Mono', monospace",
-                fontSize: '9px',
+                fontSize: '10px',
                 fontWeight: 700,
                 cursor: 'pointer',
                 borderRadius: '2px',
@@ -364,7 +312,7 @@ export const PipelineSection: React.FC<PipelineSectionProps> = ({ scrollProgress
                 color: hazardMode === 'FORWARDING' ? '#000000' : '#ffffff',
                 border: hazardMode === 'FORWARDING' ? '1px solid #ff6a00' : '1px solid rgba(255, 255, 255, 0.08)',
                 fontFamily: "'JetBrains Mono', monospace",
-                fontSize: '9px',
+                fontSize: '10px',
                 fontWeight: 700,
                 cursor: 'pointer',
                 borderRadius: '2px',
@@ -409,17 +357,17 @@ export const PipelineSection: React.FC<PipelineSectionProps> = ({ scrollProgress
             <div style={{ fontFamily: "'Inter', sans-serif", fontSize: '11px', color: '#cbd5e1', lineHeight: 1.45 }}>
               {hazardMode === 'FORWARDING' && (
                 <>
-                  <strong style={{ color: '#4ade80' }}>BYPASS HARDWARE ACTIVE:</strong> I1 computes R1 at Cycle 3. Forwarding unit routes <span style={{ fontFamily: "'JetBrains Mono', monospace", color: '#ff6a00' }}>EX/MEM.ALUOut → ALU.MuxInputB</span> at Cycle 4, completely eliminating 2 stall bubbles.
+                  <strong style={{ color: '#4ade80' }}>BYPASS HARDWARE ACTIVE:</strong> I1 computes x1 in Cycle 3. Forwarding unit routes <span style={{ fontFamily: "'JetBrains Mono', monospace", color: '#ff6a00' }}>EX/MEM.ALUOut → ALU input A</span> at Cycle 4, removing both stall cycles.
                 </>
               )}
               {hazardMode === 'STALL' && (
                 <>
-                  <strong style={{ color: '#f87171' }}>READ-AFTER-WRITE (RAW) HAZARD:</strong> I2 requires R1. Because forwarding is disabled, the hazard detection unit injects 2 NOP bubbles into ID (Cycles 3 and 4) until I1 writes back to the Register File at Cycle 5.
+                  <strong style={{ color: '#f87171' }}>READ-AFTER-WRITE (RAW) HAZARD:</strong> I2 needs x1. Because forwarding is disabled, I2 waits in Cycles 3 and 4 until I1 writes x1 back in Cycle 5, and I3 waits behind it. The last instruction finishes 2 cycles later.
                 </>
               )}
               {hazardMode === 'IDEAL' && (
                 <>
-                  <strong style={{ color: '#ff6a00' }}>IDEAL EXECUTION:</strong> Unrelated instructions advance each clock cycle without data dependencies. Sustained throughput = 1 instruction per cycle (CPI = 1.0).
+                  <strong style={{ color: '#ff6a00' }}>IDEAL EXECUTION:</strong> These instructions share no registers, so one enters every cycle. Once the pipeline is full, one finishes per cycle (CPI approaches 1.0).
                 </>
               )}
             </div>
@@ -434,14 +382,15 @@ export const PipelineSection: React.FC<PipelineSectionProps> = ({ scrollProgress
               border: '1px solid rgba(255, 255, 255, 0.08)',
               display: 'flex',
               flexDirection: 'column',
-              gap: '5px'
+              gap: '5px',
+              overflowX: 'auto'
             }}
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2px' }}>
-              <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '9px', color: '#8b949e', fontWeight: 700 }}>
-                TIMING LANES (ROWS = INSTRUCTIONS, COLS = CLOCK CYCLES)
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '2px' }}>
+              <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '10px', color: '#8b949e', fontWeight: 700 }}>
+                INSTRUCTIONS × CLOCK CYCLES
               </span>
-              <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '9px', color: '#ff6a00' }}>
+              <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '10px', color: '#ff6a00' }}>
                 CURRENT: CYCLE C{cycleNum}
               </span>
             </div>
@@ -450,22 +399,22 @@ export const PipelineSection: React.FC<PipelineSectionProps> = ({ scrollProgress
             <div
               style={{
                 display: 'grid',
-                gridTemplateColumns: '120px repeat(7, 1fr)',
+                gridTemplateColumns: laneColumns,
                 gap: '3px',
                 borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
                 paddingBottom: '4px',
                 textAlign: 'center'
               }}
             >
-              <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '9px', color: '#6e7681', textAlign: 'left' }}>
+              <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '10px', color: '#8b949e', textAlign: 'left' }}>
                 INSTRUCTION
               </div>
-              {[1, 2, 3, 4, 5, 6, 7].map((c) => (
+              {cycles.map((c) => (
                 <div
                   key={c}
                   style={{
                     fontFamily: "'JetBrains Mono', monospace",
-                    fontSize: '9px',
+                    fontSize: '10px',
                     fontWeight: 700,
                     color: c === cycleNum ? '#ff6a00' : '#8b949e',
                     background: c === cycleNum ? 'rgba(255, 106, 0, 0.15)' : 'transparent',
@@ -479,16 +428,12 @@ export const PipelineSection: React.FC<PipelineSectionProps> = ({ scrollProgress
             </div>
 
             {/* Instruction Rows */}
-            {[
-              { id: 1, label: 'I1: ADD R1, R2, R3', role: 'PRODUCER [R1]' },
-              { id: 2, label: 'I2: SUB R4, R1, R5', role: 'CONSUMER [R1]' },
-              { id: 3, label: 'I3: AND R6, R7, R8', role: 'INDEPENDENT' }
-            ].map((inst) => (
+            {INSTRUCTIONS[hazardMode].map((inst, row) => (
               <div
-                key={inst.id}
+                key={row}
                 style={{
                   display: 'grid',
-                  gridTemplateColumns: '120px repeat(7, 1fr)',
+                  gridTemplateColumns: laneColumns,
                   gap: '3px',
                   alignItems: 'center'
                 }}
@@ -496,21 +441,21 @@ export const PipelineSection: React.FC<PipelineSectionProps> = ({ scrollProgress
                 <div
                   style={{
                     fontFamily: "'JetBrains Mono', monospace",
-                    fontSize: '9px',
-                    color: inst.id === 1 ? '#ff8533' : inst.id === 2 ? '#38bdf8' : '#8b949e',
+                    fontSize: '10px',
+                    color: inst.color,
                     whiteSpace: 'nowrap',
                     overflow: 'hidden',
                     textOverflow: 'ellipsis'
                   }}
-                  title={`${inst.label} (${inst.role})`}
+                  title={inst.label}
                 >
                   {inst.label}
                 </div>
 
-                {[1, 2, 3, 4, 5, 6, 7].map((c) => {
-                  const stageInfo = getStageAtCycle(inst.id, c);
+                {cycles.map((c) => {
+                  const cell = timeline[row][c - 1];
                   const isCurrentCycle = c === cycleNum;
-                  const isActiveCell = isCurrentCycle && stageInfo.text !== '—';
+                  const isActiveCell = isCurrentCycle && cell.kind !== 'empty';
 
                   return (
                     <div
@@ -520,43 +465,43 @@ export const PipelineSection: React.FC<PipelineSectionProps> = ({ scrollProgress
                         textAlign: 'center',
                         borderRadius: '2px',
                         fontFamily: "'JetBrains Mono', monospace",
-                        fontSize: '8px',
+                        fontSize: '10px',
                         fontWeight: 700,
                         background: isActiveCell
-                          ? stageInfo.isStall
+                          ? cell.kind === 'stall'
                             ? '#ef4444'
-                            : stageInfo.isBypass
+                            : cell.kind === 'bypass'
                             ? '#22c55e'
                             : '#ff6a00'
-                          : stageInfo.isStall
+                          : cell.kind === 'stall'
                           ? 'rgba(239, 68, 68, 0.18)'
-                          : stageInfo.isBypass
+                          : cell.kind === 'bypass'
                           ? 'rgba(34, 197, 94, 0.18)'
-                          : stageInfo.text !== '—'
+                          : cell.kind !== 'empty'
                           ? 'rgba(255, 255, 255, 0.04)'
                           : 'transparent',
                         color: isActiveCell
-                          ? stageInfo.isStall
+                          ? cell.kind === 'stall'
                             ? '#ffffff'
                             : '#000000'
-                          : stageInfo.isStall
+                          : cell.kind === 'stall'
                           ? '#f87171'
-                          : stageInfo.isBypass
+                          : cell.kind === 'bypass'
                           ? '#4ade80'
-                          : stageInfo.text !== '—'
+                          : cell.kind !== 'empty'
                           ? '#d0d7de'
                           : '#475569',
                         border: `1px solid ${
                           isCurrentCycle
                             ? '#ff6a00'
-                            : stageInfo.isStall
+                            : cell.kind === 'stall'
                             ? 'rgba(239, 68, 68, 0.3)'
                             : 'rgba(255, 255, 255, 0.05)'
                         }`,
                         boxShadow: isActiveCell ? '0 0 8px rgba(255, 106, 0, 0.4)' : 'none'
                       }}
                     >
-                      {stageInfo.text}
+                      {cell.text}
                     </div>
                   );
                 })}
@@ -576,20 +521,20 @@ export const PipelineSection: React.FC<PipelineSectionProps> = ({ scrollProgress
                 alignItems: 'center',
                 justifyContent: 'space-between',
                 fontFamily: "'JetBrains Mono', monospace",
-                fontSize: '9px'
+                fontSize: '10px'
               }}
             >
               <span style={{ color: '#8b949e' }}>RAW BYPASS ROUTE:</span>
               <span style={{ color: '#4ade80', fontWeight: 700 }}>
-                I1 (EX/MEM at Cycle 4) ──► Multiplexer ──► I2 ALU Input (0 Stalls)
+                I1 EX/MEM ──► mux ──► I2 ALU input A (0 stalls)
               </span>
             </div>
           )}
 
           {/* Cycle Step & Clock Advancement Controls */}
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <div style={{ display: 'flex', gap: '4px' }}>
-              {[1, 2, 3, 4, 5, 6, 7].map((c) => (
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+            <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
+              {cycles.map((c) => (
                 <button
                   key={c}
                   onClick={() => handleCycleChange(c)}
@@ -601,7 +546,7 @@ export const PipelineSection: React.FC<PipelineSectionProps> = ({ scrollProgress
                     borderRadius: '2px',
                     cursor: 'pointer',
                     fontFamily: "'JetBrains Mono', monospace",
-                    fontSize: '9px',
+                    fontSize: '10px',
                     fontWeight: 700
                   }}
                 >
@@ -613,7 +558,7 @@ export const PipelineSection: React.FC<PipelineSectionProps> = ({ scrollProgress
             <button
               onClick={handleAdvance}
               className="btn-secondary"
-              style={{ padding: '5px 10px', fontSize: '10px' }}
+              style={{ padding: '5px 10px', fontSize: '11px' }}
             >
               <SkipForward size={11} />
               <span>ADVANCE CLOCK</span>
@@ -629,7 +574,7 @@ export const PipelineSection: React.FC<PipelineSectionProps> = ({ scrollProgress
             <div
               style={{
                 fontFamily: "'JetBrains Mono', monospace",
-                fontSize: '9px',
+                fontSize: '10px',
                 letterSpacing: '0.12em',
                 color: '#ff6a00',
                 textTransform: 'uppercase'
@@ -686,7 +631,7 @@ export const PipelineSection: React.FC<PipelineSectionProps> = ({ scrollProgress
                         top: '-7px',
                         background: '#ff6a00',
                         color: '#000000',
-                        fontSize: '8px',
+                        fontSize: '10px',
                         fontWeight: 800,
                         padding: '1px 4px',
                         borderRadius: '2px',
@@ -711,7 +656,7 @@ export const PipelineSection: React.FC<PipelineSectionProps> = ({ scrollProgress
                   <span
                     style={{
                       fontFamily: "'JetBrains Mono', monospace",
-                      fontSize: '8px',
+                      fontSize: '10px',
                       fontWeight: 700,
                       color: st.color,
                       textAlign: 'center'
@@ -723,7 +668,7 @@ export const PipelineSection: React.FC<PipelineSectionProps> = ({ scrollProgress
                   <span
                     style={{
                       fontFamily: "'Inter', sans-serif",
-                      fontSize: '8px',
+                      fontSize: '10px',
                       color: isPredictTaken ? '#4ade80' : '#9ca3af',
                       fontWeight: 600
                     }}
@@ -750,12 +695,12 @@ export const PipelineSection: React.FC<PipelineSectionProps> = ({ scrollProgress
             <div
               style={{
                 fontFamily: "'JetBrains Mono', monospace",
-                fontSize: '9px',
+                fontSize: '10px',
                 color: '#ff8533',
                 fontWeight: 700
               }}
             >
-              FSM TRANSITION SEQUENCE
+              NEXT BRANCH
             </div>
 
             <div
@@ -764,7 +709,7 @@ export const PipelineSection: React.FC<PipelineSectionProps> = ({ scrollProgress
                 alignItems: 'center',
                 justifyContent: 'space-between',
                 fontFamily: "'JetBrains Mono', monospace",
-                fontSize: '10px',
+                fontSize: '11px',
                 flexWrap: 'wrap',
                 gap: '6px'
               }}
@@ -773,24 +718,13 @@ export const PipelineSection: React.FC<PipelineSectionProps> = ({ scrollProgress
                 <span style={{ color: '#8b949e' }}>STATE:</span>
                 <strong style={{ color: '#ff6a00' }}>{stateLabels[branchState].code} ({stateLabels[branchState].short})</strong>
               </div>
-              <ArrowRight size={11} color="#6e7681" />
+              <ArrowRight size={11} color="#8b949e" />
               <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
                 <span style={{ color: '#8b949e' }}>PREDICTION:</span>
-                <strong style={{ color: getPrediction(branchState) === 'TAKEN' ? '#38bdf8' : '#fbbf24' }}>
-                  {getPrediction(branchState)}
+                <strong style={{ color: predictBranch(branchState) === 'TAKEN' ? '#38bdf8' : '#fbbf24' }}>
+                  {predictBranch(branchState)}
                 </strong>
               </div>
-              {lastOutcome && (
-                <>
-                  <ArrowRight size={11} color="#6e7681" />
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                    <span style={{ color: '#8b949e' }}>OUTCOME:</span>
-                    <strong style={{ color: lastHit ? '#4ade80' : '#f87171' }}>
-                      {lastOutcome} {lastHit ? '✓ (0 Penalty)' : '✗ (2-Cycle Flush)'}
-                    </strong>
-                  </div>
-                </>
-              )}
             </div>
           </div>
 
@@ -804,7 +738,7 @@ export const PipelineSection: React.FC<PipelineSectionProps> = ({ scrollProgress
                 border: '1px solid #22c55e',
                 color: '#4ade80',
                 fontFamily: "'JetBrains Mono', monospace",
-                fontSize: '10px',
+                fontSize: '11px',
                 fontWeight: 700,
                 cursor: 'pointer',
                 borderRadius: '2px',
@@ -826,7 +760,7 @@ export const PipelineSection: React.FC<PipelineSectionProps> = ({ scrollProgress
                 border: '1px solid #ef4444',
                 color: '#f87171',
                 fontFamily: "'JetBrains Mono', monospace",
-                fontSize: '10px',
+                fontSize: '11px',
                 fontWeight: 700,
                 cursor: 'pointer',
                 borderRadius: '2px',
@@ -848,7 +782,7 @@ export const PipelineSection: React.FC<PipelineSectionProps> = ({ scrollProgress
                 border: '1px solid rgba(255, 255, 255, 0.1)',
                 color: '#8b949e',
                 fontFamily: "'JetBrains Mono', monospace",
-                fontSize: '10px',
+                fontSize: '11px',
                 cursor: 'pointer',
                 borderRadius: '2px',
                 display: 'flex',
@@ -862,6 +796,20 @@ export const PipelineSection: React.FC<PipelineSectionProps> = ({ scrollProgress
             </button>
           </div>
 
+          {/* Most recent branches, newest first */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', fontFamily: "'JetBrains Mono', monospace", fontSize: '11px' }}>
+            {branchHistory.length === 0 && (
+              <div style={{ color: '#8b949e' }}>No branches yet. Simulate an outcome to train the predictor.</div>
+            )}
+            {branchHistory.map((item) => (
+              <div key={item.id} style={{ display: 'flex', justifyContent: 'space-between', gap: '8px', color: '#9aa3af' }}>
+                <span>#{item.id} {stateLabels[item.fromState].short} → {stateLabels[item.toState].short}</span>
+                <span>predicted {item.predicted.replace('_', ' ')}, was {item.action.replace('_', ' ')}</span>
+                <span style={{ color: item.hit ? '#4ade80' : '#f87171' }}>{item.hit ? '✓ no penalty' : `✗ +${MISPREDICT_PENALTY} cycles`}</span>
+              </div>
+            ))}
+          </div>
+
           {/* Statistics Bar */}
           <div
             style={{
@@ -873,23 +821,23 @@ export const PipelineSection: React.FC<PipelineSectionProps> = ({ scrollProgress
               borderRadius: '2px',
               border: '1px solid rgba(255, 255, 255, 0.05)',
               fontFamily: "'JetBrains Mono', monospace",
-              fontSize: '9px'
+              fontSize: '10px'
             }}
           >
             <div>
-              <div style={{ color: '#6e7681' }}>TOTAL</div>
+              <div style={{ color: '#8b949e' }}>TOTAL</div>
               <div style={{ color: '#ffffff', fontWeight: 700, fontSize: '11px' }}>{stats.total}</div>
             </div>
             <div>
-              <div style={{ color: '#6e7681' }}>HITS</div>
+              <div style={{ color: '#8b949e' }}>HITS</div>
               <div style={{ color: '#4ade80', fontWeight: 700, fontSize: '11px' }}>{stats.hits}</div>
             </div>
             <div>
-              <div style={{ color: '#6e7681' }}>FLUSHES</div>
+              <div style={{ color: '#8b949e' }}>FLUSHES</div>
               <div style={{ color: '#f87171', fontWeight: 700, fontSize: '11px' }}>{stats.flushes}</div>
             </div>
             <div>
-              <div style={{ color: '#6e7681' }}>PENALTY</div>
+              <div style={{ color: '#8b949e' }}>PENALTY</div>
               <div style={{ color: '#ff6a00', fontWeight: 700, fontSize: '11px' }}>+{stats.cyclesPenalized}c</div>
             </div>
           </div>

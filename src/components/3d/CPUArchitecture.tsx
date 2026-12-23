@@ -1,7 +1,7 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
-import { Html } from '@react-three/drei';
+import { Html, Line } from '@react-three/drei';
 import { CPU_COMPONENTS } from '../../data/cpuData';
 import { ComponentId } from '../../types';
 
@@ -29,7 +29,7 @@ export const CPUArchitecture: React.FC<CPUArchitectureProps> = ({
 
   // Visibility of architecture: emerges as laptop lid opens and camera enters
   const isArchitectureVisible = scrollProgress >= 0.35;
-  const showLabels = scrollProgress >= 0.52;
+  const showLabels = scrollProgress >= 0.52 && scrollProgress < 0.95;
 
   useFrame(() => {
     if (!groupRef.current) return;
@@ -40,6 +40,14 @@ export const CPUArchitecture: React.FC<CPUArchitectureProps> = ({
       groupRef.current.position.y = 0;
     }
   });
+
+  // Never leave the pointer cursor behind when the blocks unmount under the mouse
+  useEffect(() => {
+    document.body.style.cursor = hoveredId && isArchitectureVisible ? 'pointer' : '';
+    return () => {
+      document.body.style.cursor = '';
+    };
+  }, [hoveredId, isArchitectureVisible]);
 
   if (!isArchitectureVisible) return null;
 
@@ -122,11 +130,9 @@ export const CPUArchitecture: React.FC<CPUArchitectureProps> = ({
               onPointerOver={(e) => {
                 e.stopPropagation();
                 setHoveredId(comp.id);
-                document.body.style.cursor = 'pointer';
               }}
               onPointerOut={() => {
                 setHoveredId(null);
-                document.body.style.cursor = 'default';
               }}
               onClick={(e) => {
                 e.stopPropagation();
@@ -141,11 +147,11 @@ export const CPUArchitecture: React.FC<CPUArchitectureProps> = ({
                     : isHighlighted
                     ? '#ff7a1a'
                     : isHovered
-                    ? '#2d333d'
-                    : comp.color
+                    ? '#67758a'
+                    : '#4a5565'
                 }
-                metalness={isSelected || isHighlighted ? 0.4 : 0.85}
-                roughness={isSelected || isHighlighted ? 0.2 : 0.3}
+                metalness={0.4}
+                roughness={isSelected || isHighlighted ? 0.25 : 0.45}
                 emissive={
                   isSelected
                     ? '#ff6a00'
@@ -161,9 +167,9 @@ export const CPUArchitecture: React.FC<CPUArchitectureProps> = ({
             <mesh position={[0, comp.size[1] / 2 + 0.005, 0]}>
               <boxGeometry args={[comp.size[0] * 0.9, 0.004, comp.size[2] * 0.9]} />
               <meshStandardMaterial
-                color={isSelected ? '#141414' : '#111317'}
-                metalness={0.9}
-                roughness={0.2}
+                color={isSelected || isHighlighted ? '#1c1f25' : '#333c49'}
+                metalness={0.45}
+                roughness={0.45}
               />
             </mesh>
 
@@ -201,7 +207,7 @@ export const CPUArchitecture: React.FC<CPUArchitectureProps> = ({
               <Html
                 position={[0, comp.size[1] / 2 + (isSelected ? 0.38 : 0.3), 0]}
                 center
-                distanceFactor={7}
+                zIndexRange={[30, 0]}
                 style={{ pointerEvents: 'auto', zIndex: isSelected ? 50 : isHovered ? 40 : 30 }}
               >
                 <div
@@ -336,27 +342,18 @@ export const CPUArchitecture: React.FC<CPUArchitectureProps> = ({
             );
 
             const isBusActive =
-              (activeComponentId === fromId && activeComponentId === toId) ||
+              (activeComponentId === fromId || activeComponentId === toId) ||
               (highlightedComponents.includes(fromId as ComponentId) &&
                 highlightedComponents.includes(toId as ComponentId));
 
-            const points = [fromPos, toPos];
-            const lineGeo = new THREE.BufferGeometry().setFromPoints(points);
-
             return (
-              <primitive
+              <Line
                 key={`bus-conn-${idx}`}
-                object={
-                  new THREE.Line(
-                    lineGeo,
-                    new THREE.LineBasicMaterial({
-                      color: isBusActive ? '#ff6a00' : '#4a5360',
-                      transparent: true,
-                      opacity: isBusActive ? 0.95 : 0.35,
-                      linewidth: isBusActive ? 2 : 1
-                    })
-                  )
-                }
+                points={[fromPos, toPos]}
+                color={isBusActive ? '#ff6a00' : '#6b7685'}
+                transparent
+                opacity={isBusActive ? 0.95 : 0.5}
+                lineWidth={isBusActive ? 2.5 : 1}
               />
             );
           })}

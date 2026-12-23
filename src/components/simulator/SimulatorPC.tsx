@@ -33,7 +33,7 @@ export const SimulatorPC: React.FC<SimulatorPCProps> = ({
     <group position={position} onClick={onInspect}>
       {/* 3D Silicon Housing */}
       <mesh position={[0, 0, 0]} castShadow receiveShadow>
-        <boxGeometry args={[2.4, 1.5, 0.5]} />
+        <boxGeometry args={[3.6, 1.9, 0.5]} />
         <meshStandardMaterial
           color="#161922"
           metalness={0.7}
@@ -44,19 +44,19 @@ export const SimulatorPC: React.FC<SimulatorPCProps> = ({
       </mesh>
 
       {/* Gold Trim & Top Contact Pins */}
-      <mesh position={[0, 0.77, 0]}>
-        <boxGeometry args={[2.3, 0.05, 0.45]} />
+      <mesh position={[0, 0.97, 0]}>
+        <boxGeometry args={[3.5, 0.05, 0.45]} />
         <meshStandardMaterial color="#fbbf24" metalness={0.9} roughness={0.1} />
       </mesh>
 
       {/* Output Port Connector Pin (Right side -> Memory) */}
-      <mesh position={[1.22, 0, 0]} rotation={[0, 0, Math.PI / 2]}>
+      <mesh position={[1.83, 0, 0]} rotation={[0, 0, Math.PI / 2]}>
         <cylinderGeometry args={[0.08, 0.08, 0.2, 16]} />
         <meshStandardMaterial color="#38bdf8" emissive="#38bdf8" emissiveIntensity={0.8} />
       </mesh>
 
       {/* High-Contrast Technical Label Overlay */}
-      <Html position={[0, 0, 0.28]} center transform distanceFactor={9} zIndexRange={[10, 40]}>
+      <Html position={[0, 0, 0.28]} center transform distanceFactor={7} zIndexRange={[10, 40]}>
         <div
           onClick={onInspect}
           style={{
