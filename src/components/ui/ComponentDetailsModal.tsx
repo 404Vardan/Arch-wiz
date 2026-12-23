@@ -76,7 +76,7 @@ export const ComponentDetailsModal: React.FC<ComponentDetailsModalProps> = ({
               alignItems: 'center',
               gap: '6px',
               fontFamily: "'JetBrains Mono', monospace",
-              fontSize: '10px',
+              fontSize: '11px',
               letterSpacing: '0.1em',
               color: '#ff6a00',
               textTransform: 'uppercase'
@@ -171,7 +171,7 @@ export const ComponentDetailsModal: React.FC<ComponentDetailsModalProps> = ({
             alignItems: 'center',
             gap: '6px',
             fontFamily: "'JetBrains Mono', monospace",
-            fontSize: '9px',
+            fontSize: '10px',
             letterSpacing: '0.08em',
             textTransform: 'uppercase',
             color: '#ff8533',
@@ -199,7 +199,7 @@ export const ComponentDetailsModal: React.FC<ComponentDetailsModalProps> = ({
           <div
             style={{
               fontFamily: "'JetBrains Mono', monospace",
-              fontSize: '10px',
+              fontSize: '11px',
               letterSpacing: '0.08em',
               textTransform: 'uppercase',
               color: '#8b949e',
@@ -230,7 +230,7 @@ export const ComponentDetailsModal: React.FC<ComponentDetailsModalProps> = ({
                     border: '1px solid rgba(255, 255, 255, 0.1)',
                     borderRadius: '2px',
                     fontFamily: "'JetBrains Mono', monospace",
-                    fontSize: '10px',
+                    fontSize: '11px',
                     color: '#38bdf8',
                     cursor: 'pointer',
                     transition: 'all 0.15s ease'
@@ -258,7 +258,7 @@ export const ComponentDetailsModal: React.FC<ComponentDetailsModalProps> = ({
         <div
           style={{
             fontFamily: "'JetBrains Mono', monospace",
-            fontSize: '10px',
+            fontSize: '11px',
             letterSpacing: '0.08em',
             textTransform: 'uppercase',
             color: '#8b949e',
@@ -283,7 +283,7 @@ export const ComponentDetailsModal: React.FC<ComponentDetailsModalProps> = ({
                 border: '1px solid rgba(255, 255, 255, 0.05)',
                 borderRadius: '2px',
                 fontFamily: "'JetBrains Mono', monospace",
-                fontSize: '10px'
+                fontSize: '11px'
               }}
             >
               <span style={{ color: '#8b949e' }}>{spec.label}</span>

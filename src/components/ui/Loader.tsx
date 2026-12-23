@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { ArrowRight } from 'lucide-react';
+import { useScrollLock } from '../../utils/useModal';
 
 interface LoaderProps {
   onEnter: () => void;
@@ -7,22 +8,19 @@ interface LoaderProps {
 
 export const Loader: React.FC<LoaderProps> = ({ onEnter }) => {
   const [progress, setProgress] = useState(0);
-  const [isReady, setIsReady] = useState(false);
+  const isReady = progress >= 100;
+  useScrollLock(true);
 
   useEffect(() => {
+    if (isReady) return;
     const timer = setInterval(() => {
       setProgress((prev) => {
-        if (prev >= 100) {
-          clearInterval(timer);
-          setIsReady(true);
-          return 100;
-        }
-        return prev + Math.floor(Math.random() * 15) + 10;
+        return Math.min(100, prev + Math.floor(Math.random() * 15) + 10);
       });
     }, 90);
 
     return () => clearInterval(timer);
-  }, []);
+  }, [isReady]);
 
   const totalBlocks = 16;
   const filledBlocks = Math.min(totalBlocks, Math.round((progress / 100) * totalBlocks));
@@ -91,8 +89,8 @@ export const Loader: React.FC<LoaderProps> = ({ onEnter }) => {
         <div
           style={{
             fontFamily: "'JetBrains Mono', monospace",
-            fontSize: '10px',
-            color: '#484f58',
+            fontSize: '11px',
+            color: '#8b949e',
             lineHeight: 1.6
           }}
         >

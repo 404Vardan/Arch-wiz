@@ -19,6 +19,7 @@ import {
   Sparkles
 } from 'lucide-react';
 import { audio } from '../../utils/audio';
+import { useDialog, useScrollLock } from '../../utils/useModal';
 
 interface SimulationLabModalProps {
   isOpen: boolean;
@@ -61,6 +62,16 @@ export const SimulationLabModal: React.FC<SimulationLabModalProps> = ({
 
     return () => clearInterval(timer);
   }, [isPlaying]);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setIsPlaying(false);
+      setInspectedComponent(null);
+    }
+  }, [isOpen]);
+
+  useScrollLock(isOpen);
+  useDialog(isOpen, onClose);
 
   if (!isOpen) return null;
 
@@ -130,6 +141,9 @@ export const SimulationLabModal: React.FC<SimulationLabModalProps> = ({
 
   return (
     <div
+      role="dialog"
+      aria-label="CPU simulation lab"
+      className="sim-lab"
       style={{
         position: 'fixed',
         inset: 0,
@@ -173,17 +187,18 @@ export const SimulationLabModal: React.FC<SimulationLabModalProps> = ({
             }}
           >
             <Cpu size={17} />
-            <span>ARCH-VIZ // CPU SIMULATION LAB</span>
+            <span><span className="sim-lab-optional">ARCH-VIZ // </span>CPU SIMULATION LAB</span>
           </div>
 
           <div
+            className="sim-lab-optional"
             style={{
               background: 'rgba(56, 189, 248, 0.12)',
               border: '1px solid rgba(56, 189, 248, 0.3)',
               borderRadius: '2px',
               padding: '2px 8px',
               fontFamily: "'JetBrains Mono', monospace",
-              fontSize: '10px',
+              fontSize: '11px',
               color: '#38bdf8',
               fontWeight: 600
             }}
@@ -194,6 +209,7 @@ export const SimulationLabModal: React.FC<SimulationLabModalProps> = ({
 
         {/* Active Instruction Pill */}
         <div
+          className="sim-lab-optional"
           style={{
             background: 'rgba(255, 106, 0, 0.1)',
             border: '1px solid rgba(255, 106, 0, 0.4)',
@@ -205,13 +221,13 @@ export const SimulationLabModal: React.FC<SimulationLabModalProps> = ({
             flexShrink: 0
           }}
         >
-          <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '10px', color: '#ff8533' }}>
+          <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '11px', color: '#ff8533' }}>
             INSTRUCTION:
           </span>
           <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '12px', fontWeight: 700, color: '#ffffff' }}>
             ADD x3, x1, x2
           </span>
-          <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '10px', color: '#38bdf8' }}>
+          <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '11px', color: '#38bdf8' }}>
             (0x002081B3)
           </span>
         </div>
@@ -235,7 +251,7 @@ export const SimulationLabModal: React.FC<SimulationLabModalProps> = ({
               padding: '5px 10px',
               cursor: 'pointer',
               fontFamily: "'JetBrains Mono', monospace",
-              fontSize: '10px',
+              fontSize: '11px',
               fontWeight: 600,
               transition: 'all 0.15s ease'
             }}
@@ -252,6 +268,7 @@ export const SimulationLabModal: React.FC<SimulationLabModalProps> = ({
               setIsPlaying(false);
               onClose();
             }}
+            data-autofocus
             style={{
               display: 'flex',
               alignItems: 'center',
@@ -322,6 +339,7 @@ export const SimulationLabModal: React.FC<SimulationLabModalProps> = ({
                 </span>
               </div>
               <button
+                aria-label="Close trace"
                 onClick={() => setIsTraceOpen(false)}
                 style={{
                   background: 'none',
@@ -359,7 +377,7 @@ export const SimulationLabModal: React.FC<SimulationLabModalProps> = ({
                     <div
                       style={{
                         fontFamily: "'Space Grotesk', sans-serif",
-                        fontSize: '10px',
+                        fontSize: '11px',
                         fontWeight: 700,
                         color: isActive ? '#ff6a00' : isPast ? '#38bdf8' : '#64748b',
                         marginBottom: '3px'
@@ -372,7 +390,7 @@ export const SimulationLabModal: React.FC<SimulationLabModalProps> = ({
                         key={i}
                         style={{
                           fontFamily: "'JetBrains Mono', monospace",
-                          fontSize: '9px',
+                          fontSize: '10px',
                           color: isPast ? '#cbd5e1' : '#475569',
                           lineHeight: '1.3'
                         }}
@@ -414,7 +432,7 @@ export const SimulationLabModal: React.FC<SimulationLabModalProps> = ({
                 <div
                   style={{
                     fontFamily: "'JetBrains Mono', monospace",
-                    fontSize: '9px',
+                    fontSize: '10px',
                     color: '#ff6a00',
                     fontWeight: 600,
                     textTransform: 'uppercase'
@@ -435,7 +453,7 @@ export const SimulationLabModal: React.FC<SimulationLabModalProps> = ({
                 <div
                   style={{
                     fontFamily: "'JetBrains Mono', monospace",
-                    fontSize: '10px',
+                    fontSize: '11px',
                     color: '#94a3b8'
                   }}
                 >
@@ -443,6 +461,7 @@ export const SimulationLabModal: React.FC<SimulationLabModalProps> = ({
                 </div>
               </div>
               <button
+                aria-label="Close inspector"
                 onClick={() => setInspectedComponent(null)}
                 style={{
                   background: 'none',
@@ -472,7 +491,7 @@ export const SimulationLabModal: React.FC<SimulationLabModalProps> = ({
               <div
                 style={{
                   fontFamily: "'JetBrains Mono', monospace",
-                  fontSize: '9px',
+                  fontSize: '10px',
                   color: '#ff8533',
                   fontWeight: 600,
                   marginBottom: '6px'
@@ -488,7 +507,7 @@ export const SimulationLabModal: React.FC<SimulationLabModalProps> = ({
                       display: 'flex',
                       justifyContent: 'space-between',
                       fontFamily: "'JetBrains Mono', monospace",
-                      fontSize: '9px'
+                      fontSize: '10px'
                     }}
                   >
                     <span style={{ color: '#8b949e' }}>{spec.label}:</span>
@@ -518,7 +537,7 @@ export const SimulationLabModal: React.FC<SimulationLabModalProps> = ({
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))',
+            gridTemplateColumns: 'repeat(5, minmax(0, 1fr))',
             gap: '8px'
           }}
         >
@@ -528,6 +547,7 @@ export const SimulationLabModal: React.FC<SimulationLabModalProps> = ({
 
             return (
               <button
+                className="sim-stage"
                 key={st.id}
                 onClick={() => {
                   audio.playStep();
@@ -563,7 +583,7 @@ export const SimulationLabModal: React.FC<SimulationLabModalProps> = ({
                   <span
                     style={{
                       fontFamily: "'JetBrains Mono', monospace",
-                      fontSize: '10px',
+                      fontSize: '11px',
                       color: isActive ? '#ff6a00' : isDone ? '#38bdf8' : '#64748b',
                       flexShrink: 0
                     }}
@@ -598,7 +618,7 @@ export const SimulationLabModal: React.FC<SimulationLabModalProps> = ({
                     }}
                   />
                 ) : (
-                  <span style={{ fontSize: '10px', color: '#475569', flexShrink: 0 }}>○</span>
+                  <span style={{ fontSize: '11px', color: '#475569', flexShrink: 0 }}>○</span>
                 )}
               </button>
             );
@@ -677,6 +697,7 @@ export const SimulationLabModal: React.FC<SimulationLabModalProps> = ({
                 cursor: 'pointer'
               }}
               title="Reset to Fetch"
+              aria-label="Reset to Fetch"
             >
               <RotateCcw size={13} />
             </button>
@@ -704,9 +725,7 @@ export const SimulationLabModal: React.FC<SimulationLabModalProps> = ({
                 fontFamily: "'JetBrains Mono', monospace",
                 fontSize: '11px',
                 color: '#cbd5e1',
-                whiteSpace: 'nowrap',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis'
+                lineHeight: 1.45
               }}
             >
               {engineState.activeMicroOps.join('  //  ')}

@@ -74,7 +74,7 @@ export const ComponentIndexOverlay: React.FC<ComponentIndexOverlayProps> = ({
         <span
           style={{
             fontFamily: "'JetBrains Mono', monospace",
-            fontSize: '9px',
+            fontSize: '10px',
             color: '#ff8533',
             background: 'rgba(255, 106, 0, 0.1)',
             padding: '2px 6px',
@@ -138,7 +138,7 @@ export const ComponentIndexOverlay: React.FC<ComponentIndexOverlayProps> = ({
                 <span
                   style={{
                     fontFamily: "'JetBrains Mono', monospace",
-                    fontSize: '9px',
+                    fontSize: '10px',
                     fontWeight: 700,
                     color: isSelected ? '#000000' : '#ff6a00',
                     background: isSelected ? '#ff6a00' : 'rgba(255, 106, 0, 0.12)',
@@ -166,8 +166,8 @@ export const ComponentIndexOverlay: React.FC<ComponentIndexOverlayProps> = ({
                   <span
                     style={{
                       fontFamily: "'JetBrains Mono', monospace",
-                      fontSize: '9px',
-                      color: isSelected ? '#ff8533' : '#6e7681',
+                      fontSize: '10px',
+                      color: isSelected ? '#ff8533' : '#8b949e',
                       whiteSpace: 'nowrap',
                       overflow: 'hidden',
                       textOverflow: 'ellipsis'

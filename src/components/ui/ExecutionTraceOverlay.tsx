@@ -75,7 +75,7 @@ export const ExecutionTraceOverlay: React.FC<ExecutionTraceOverlayProps> = ({
               background: isPlaying ? 'rgba(56, 189, 248, 0.15)' : 'rgba(255, 255, 255, 0.06)',
               border: `1px solid ${isPlaying ? '#38bdf8' : 'rgba(255, 255, 255, 0.12)'}`,
               fontFamily: "'JetBrains Mono', monospace",
-              fontSize: '10px',
+              fontSize: '11px',
               color: isPlaying ? '#38bdf8' : '#8b949e'
             }}
           >
@@ -103,7 +103,7 @@ export const ExecutionTraceOverlay: React.FC<ExecutionTraceOverlayProps> = ({
           }}
         >
           <div>
-            <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '10px', color: '#ff6a00' }}>
+            <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '11px', color: '#ff6a00' }}>
               ACTIVE INSTRUCTION
             </div>
             <div
@@ -120,7 +120,7 @@ export const ExecutionTraceOverlay: React.FC<ExecutionTraceOverlayProps> = ({
             </div>
           </div>
           <div style={{ textAlign: 'right' }}>
-            <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '9px', color: '#8b949e' }}>
+            <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '10px', color: '#8b949e' }}>
               RV32I R-TYPE
             </div>
             <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '11px', color: '#38bdf8', fontWeight: 600 }}>
@@ -167,7 +167,7 @@ export const ExecutionTraceOverlay: React.FC<ExecutionTraceOverlayProps> = ({
                   ) : isActive ? (
                     <Zap size={14} color="#ff6a00" className="animate-pulse" />
                   ) : (
-                    <Circle size={14} color="#484f58" />
+                    <Circle size={14} color="#8b949e" />
                   )}
                 </div>
 
@@ -179,7 +179,7 @@ export const ExecutionTraceOverlay: React.FC<ExecutionTraceOverlayProps> = ({
                         fontFamily: "'JetBrains Mono', monospace",
                         fontSize: '11px',
                         fontWeight: 600,
-                        color: isActive ? '#ff8533' : isCompleted ? '#e6edf3' : '#6e7681'
+                        color: isActive ? '#ff8533' : isCompleted ? '#e6edf3' : '#8b949e'
                       }}
                     >
                       {idx + 1}. {st.id.replace('_', ' ')}
@@ -187,8 +187,8 @@ export const ExecutionTraceOverlay: React.FC<ExecutionTraceOverlayProps> = ({
                     <span
                       style={{
                         fontFamily: "'JetBrains Mono', monospace",
-                        fontSize: '9px',
-                        color: isActive ? '#ff6a00' : isCompleted ? '#38bdf8' : '#484f58',
+                        fontSize: '10px',
+                        color: isActive ? '#ff6a00' : isCompleted ? '#38bdf8' : '#8b949e',
                         textTransform: 'uppercase'
                       }}
                     >
@@ -203,7 +203,7 @@ export const ExecutionTraceOverlay: React.FC<ExecutionTraceOverlayProps> = ({
                         <div
                           style={{
                             fontFamily: "'JetBrains Mono', monospace",
-                            fontSize: '10px',
+                            fontSize: '11px',
                             color: '#38bdf8',
                             background: 'rgba(56, 189, 248, 0.1)',
                             padding: '4px 8px',
@@ -218,7 +218,7 @@ export const ExecutionTraceOverlay: React.FC<ExecutionTraceOverlayProps> = ({
                         <div
                           style={{
                             fontFamily: "'JetBrains Mono', monospace",
-                            fontSize: '9px',
+                            fontSize: '10px',
                             color: '#e6edf3',
                             background: 'rgba(0, 0, 0, 0.5)',
                             padding: '6px 8px',
@@ -242,7 +242,7 @@ export const ExecutionTraceOverlay: React.FC<ExecutionTraceOverlayProps> = ({
                         <div
                           style={{
                             fontFamily: "'JetBrains Mono', monospace",
-                            fontSize: '10px',
+                            fontSize: '11px',
                             color: '#ffd700',
                             background: 'rgba(255, 215, 0, 0.1)',
                             padding: '4px 8px',
@@ -261,7 +261,7 @@ export const ExecutionTraceOverlay: React.FC<ExecutionTraceOverlayProps> = ({
                         <div
                           style={{
                             fontFamily: "'JetBrains Mono', monospace",
-                            fontSize: '10px',
+                            fontSize: '11px',
                             color: '#ff6a00',
                             background: 'rgba(255, 106, 0, 0.1)',
                             padding: '4px 8px',
@@ -280,7 +280,7 @@ export const ExecutionTraceOverlay: React.FC<ExecutionTraceOverlayProps> = ({
                         <div
                           style={{
                             fontFamily: "'JetBrains Mono', monospace",
-                            fontSize: '10px',
+                            fontSize: '11px',
                             color: '#4ade80',
                             background: 'rgba(74, 222, 128, 0.12)',
                             border: '1px solid rgba(74, 222, 128, 0.3)',
@@ -314,13 +314,13 @@ export const ExecutionTraceOverlay: React.FC<ExecutionTraceOverlayProps> = ({
           }}
         >
           <div>
-            <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '9px', color: '#8b949e' }}>x1 (SRC1)</div>
+            <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '10px', color: '#8b949e' }}>x1 (SRC1)</div>
             <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '13px', fontWeight: 600, color: '#ffffff' }}>
               20
             </div>
           </div>
           <div>
-            <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '9px', color: '#8b949e' }}>x2 (SRC2)</div>
+            <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '10px', color: '#8b949e' }}>x2 (SRC2)</div>
             <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '13px', fontWeight: 600, color: '#ffffff' }}>
               22
             </div>
@@ -333,7 +333,7 @@ export const ExecutionTraceOverlay: React.FC<ExecutionTraceOverlayProps> = ({
               transition: 'background 0.3s ease'
             }}
           >
-            <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '9px', color: '#ff6a00' }}>x3 (DEST)</div>
+            <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '10px', color: '#ff6a00' }}>x3 (DEST)</div>
             <div
               style={{
                 fontFamily: "'JetBrains Mono', monospace",

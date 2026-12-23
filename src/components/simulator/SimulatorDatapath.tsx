@@ -11,6 +11,29 @@ import { SimulatorALU } from './SimulatorALU';
 import { DataBus } from './DataBus';
 import { InstructionPacket } from './InstructionPacket';
 
+type Point = [number, number, number];
+
+// Layout: cards never overlap, and every bus runs through the gap between two card edges.
+//   PC ──► MEMORY ──► IR
+//   REG FILE ◄────── CONTROL UNIT
+//   ALU
+const PC_POS: Point = [-6.4, 2.8, 0];
+const MEM_POS: Point = [-0.3, 2.8, 0];
+const IR_POS: Point = [6.0, 2.8, 0];
+const CU_POS: Point = [6.0, -0.4, 0];
+const REG_POS: Point = [-2.6, 0.1, 0];
+const ALU_POS: Point = [-2.6, -3.5, 0];
+
+// Module-level constants keep bus geometry stable between renders
+const busPcToMem: Point[] = [[-4.6, 2.8, 0], [-3.6, 2.8, 0], [-2.7, 2.8, 0]];
+const busMemToIr: Point[] = [[2.1, 2.8, 0], [3.0, 2.8, 0], [3.9, 2.8, 0]];
+const busIrToCu: Point[] = [[6.0, 1.95, 0], [6.0, 1.4, 0], [6.0, 0.85, 0]];
+const busCuToReg: Point[] = [[3.55, 0.1, 0], [1.9, 0.1, 0], [0.3, 0.1, 0]];
+const busCuToAlu: Point[] = [[3.55, -1.1, 0], [1.9, -2.2, 0], [0.1, -3.4, 0]];
+const busRegAtoAluA: Point[] = [[-3.8, -1.15, 0], [-3.8, -1.6, 0], [-3.8, -2.05, 0]];
+const busRegBtoAluB: Point[] = [[-1.4, -1.15, 0], [-1.4, -1.6, 0], [-1.4, -2.05, 0]];
+const busAluToRegWrite: Point[] = [[-5.3, -3.5, 0], [-6.4, -3.5, 0], [-6.4, 0.1, 0], [-5.5, 0.1, 0]];
+
 interface SimulatorDatapathProps {
   engineState: EngineState;
   isPlaying: boolean;
@@ -34,83 +57,11 @@ export const SimulatorDatapath: React.FC<SimulatorDatapathProps> = ({
     }
 
     // Speed up animation if playing or looping
-    const speed = isPlaying ? 1.4 : 0.9;
+    const speed = isPlaying ? 0.6 : 0.45;
     animProgress.current = (animProgress.current + delta * speed) % 1.0;
   });
 
   const { stageIndex, componentStates, registers, controlSignals, flags } = engineState;
-
-  // Calibrated 3D coordinates for datapath layout with generous breathing room and ZERO overlap:
-  // TOP ROW: PC (-5.2, 2.7) -> Memory (0.0, 2.7) -> IR (5.2, 2.7)
-  // SECOND ROW: Control Unit on the right (5.2, -0.2) directly below IR
-  // LEFT/CENTER: Register File (-2.2, 0.25) - 7.4 units away from Control Unit horizontally!
-  // BOTTOM CENTER: ALU (-2.2, -2.85) - cleanly spaced below Register File with full vertical breathing room
-  const PC_POS: [number, number, number] = [-5.2, 2.7, 0];
-  const MEM_POS: [number, number, number] = [0.0, 2.7, 0];
-  const IR_POS: [number, number, number] = [5.2, 2.7, 0];
-  const CU_POS: [number, number, number] = [5.2, -0.2, 0];
-  const REG_POS: [number, number, number] = [-2.2, 0.25, 0];
-  const ALU_POS: [number, number, number] = [-2.2, -2.85, 0];
-
-  // Exact Bus Paths connecting physical ports directly in open space
-  const busPcToMem: [number, number, number][] = [
-    [-4.0, 2.7, 0],
-    [-2.8, 2.7, 0],
-    [-1.65, 2.7, 0]
-  ];
-
-  const busMemToIr: [number, number, number][] = [
-    [1.65, 2.7, 0],
-    [2.7, 2.7, 0],
-    [3.75, 2.7, 0]
-  ];
-
-  const busIrToCu: [number, number, number][] = [
-    [5.2, 1.95, 0],
-    [5.2, 1.48, 0],
-    [5.2, 1.0, 0]
-  ];
-
-  const busCuToReg: [number, number, number][] = [
-    [3.55, 0.25, 0],
-    [1.65, 0.25, 0],
-    [-0.25, 0.25, 0]
-  ];
-
-  const busCuToAlu: [number, number, number][] = [
-    [3.55, -0.8, 0],
-    [1.2, -2.0, 0],
-    [-1.1, -2.85, 0]
-  ];
-
-  const busRegAtoAluA: [number, number, number][] = [
-    [-3.0, -0.95, 0],
-    [-3.0, -1.4, 0],
-    [-3.0, -1.9, 0]
-  ];
-
-  const busRegBtoAluB: [number, number, number][] = [
-    [-1.4, -0.95, 0],
-    [-1.4, -1.4, 0],
-    [-1.4, -1.9, 0]
-  ];
-
-  const busAluToRegWrite: [number, number, number][] = [
-    [-2.2, -3.8, 0],
-    [-2.2, -4.25, 0],
-    [-5.6, -4.25, 0],
-    [-5.6, 0.55, 0],
-    [-4.15, 0.55, 0]
-  ];
-
-  const t = animProgress.current;
-
-  // Phased packet progress for sequential flow
-  const tFetch1 = Math.min(1, Math.max(0, t * 1.7));
-  const tFetch2 = Math.min(1, Math.max(0, (t - 0.35) * 1.54));
-
-  const tDecode1 = Math.min(1, Math.max(0, t * 1.8));
-  const tDecode2 = Math.min(1, Math.max(0, (t - 0.35) * 1.54));
 
   return (
     <group>
@@ -236,7 +187,8 @@ export const SimulatorDatapath: React.FC<SimulatorDatapathProps> = ({
         color="#38bdf8"
         label="ADDR: 0x0040"
         subLabel="ADDRESS BUS"
-        progress={tFetch1}
+        clock={animProgress}
+        window={[0, 0.5]}
         visible={stageIndex === 0}
         labelOffset={[0, 0.75, 0.35]}
       />
@@ -247,7 +199,8 @@ export const SimulatorDatapath: React.FC<SimulatorDatapathProps> = ({
         color="#c084fc"
         label="ADD x3, x1, x2"
         subLabel="0x002081B3"
-        progress={tFetch2}
+        clock={animProgress}
+        window={[0.5, 1]}
         visible={stageIndex === 0}
         labelOffset={[0, 0.75, 0.35]}
       />
@@ -258,7 +211,8 @@ export const SimulatorDatapath: React.FC<SimulatorDatapathProps> = ({
         color="#ff8533"
         label="OPCODE: 0110011"
         subLabel="FUNCT3: 000 | FUNCT7: 00"
-        progress={tDecode1}
+        clock={animProgress}
+        window={[0, 0.5]}
         visible={stageIndex === 1}
         labelOffset={[1.4, 0, 0.35]}
       />
@@ -269,7 +223,8 @@ export const SimulatorDatapath: React.FC<SimulatorDatapathProps> = ({
         color="#38bdf8"
         label="RegWrite = 1"
         subLabel="rs1=x1, rs2=x2, rd=x3"
-        progress={tDecode2}
+        clock={animProgress}
+        window={[0.5, 1]}
         visible={stageIndex === 1}
         labelOffset={[0, 0.65, 0.35]}
       />
@@ -280,9 +235,10 @@ export const SimulatorDatapath: React.FC<SimulatorDatapathProps> = ({
         color="#ff8533"
         label="ALUOp = ADD"
         subLabel="ALUSrc = 0 (Reg)"
-        progress={t}
+        clock={animProgress}
+        window={stageIndex === 1 ? [0.5, 1] : [0, 1]}
         visible={stageIndex === 1 || stageIndex === 3}
-        labelOffset={[0.8, 0.4, 0.35]}
+        labelOffset={[1.3, -0.5, 0.35]}
       />
 
       {/* Stage 3 REGISTER READ: Dual Operand Packets to ALU */}
@@ -291,7 +247,7 @@ export const SimulatorDatapath: React.FC<SimulatorDatapathProps> = ({
         color="#ffd700"
         label="x1 = 20"
         subLabel="OPERAND A"
-        progress={t}
+        clock={animProgress}
         visible={stageIndex === 2}
         labelOffset={[-1.3, 0, 0.35]}
       />
@@ -301,7 +257,7 @@ export const SimulatorDatapath: React.FC<SimulatorDatapathProps> = ({
         color="#38bdf8"
         label="x2 = 22"
         subLabel="OPERAND B"
-        progress={t}
+        clock={animProgress}
         visible={stageIndex === 2}
         labelOffset={[1.3, 0, 0.35]}
       />
@@ -312,9 +268,9 @@ export const SimulatorDatapath: React.FC<SimulatorDatapathProps> = ({
         color="#4ade80"
         label="RESULT: 42"
         subLabel="x3 ← 42"
-        progress={t}
+        clock={animProgress}
         visible={stageIndex === 3 || stageIndex === 4}
-        labelOffset={[-0.8, 0.45, 0.35]}
+        labelOffset={[-0.9, 0, 0.35]}
       />
     </group>
   );

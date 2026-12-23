@@ -31,7 +31,7 @@ export const SimulatorControlUnit: React.FC<SimulatorControlUnitProps> = ({
     <group position={position} onClick={onInspect}>
       {/* 3D Silicon Housing */}
       <mesh position={[0, 0, 0]} castShadow receiveShadow>
-        <boxGeometry args={[3.2, 2.3, 0.5]} />
+        <boxGeometry args={[5.0, 2.5, 0.5]} />
         <meshStandardMaterial
           color="#1b1c24"
           metalness={0.7}
@@ -42,31 +42,31 @@ export const SimulatorControlUnit: React.FC<SimulatorControlUnitProps> = ({
       </mesh>
 
       {/* Top Gold Trim */}
-      <mesh position={[0, 1.17, 0]}>
-        <boxGeometry args={[3.0, 0.05, 0.45]} />
+      <mesh position={[0, 1.27, 0]}>
+        <boxGeometry args={[4.9, 0.05, 0.45]} />
         <meshStandardMaterial color="#fbbf24" metalness={0.9} roughness={0.1} />
       </mesh>
 
       {/* Top Input Port (from IR) */}
-      <mesh position={[0, 1.2, 0]}>
+      <mesh position={[0, 1.27, 0]}>
         <cylinderGeometry args={[0.08, 0.08, 0.2, 16]} />
         <meshStandardMaterial color="#ff6a00" emissive="#ff6a00" emissiveIntensity={0.8} />
       </mesh>
 
       {/* Left Output Port (to Register File) */}
-      <mesh position={[-1.65, 0.3, 0]} rotation={[0, 0, Math.PI / 2]}>
+      <mesh position={[-2.53, 0.5, 0]} rotation={[0, 0, Math.PI / 2]}>
         <cylinderGeometry args={[0.08, 0.08, 0.2, 16]} />
         <meshStandardMaterial color="#38bdf8" emissive="#38bdf8" emissiveIntensity={0.8} />
       </mesh>
 
       {/* Bottom-Left Output Port (ALU Control to ALU) */}
-      <mesh position={[-1.2, -1.18, 0]}>
+      <mesh position={[-2.53, -0.7, 0]} rotation={[0, 0, Math.PI / 2]}>
         <cylinderGeometry args={[0.08, 0.08, 0.2, 16]} />
         <meshStandardMaterial color="#ff8533" emissive="#ff8533" emissiveIntensity={0.8} />
       </mesh>
 
       {/* High-Contrast Technical Label Overlay */}
-      <Html position={[0, 0, 0.28]} center transform distanceFactor={9} zIndexRange={[10, 40]}>
+      <Html position={[0, 0, 0.28]} center transform distanceFactor={7} zIndexRange={[10, 40]}>
         <div
           onClick={onInspect}
           style={{

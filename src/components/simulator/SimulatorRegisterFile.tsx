@@ -38,7 +38,7 @@ export const SimulatorRegisterFile: React.FC<SimulatorRegisterFileProps> = ({
     <group position={position} onClick={onInspect}>
       {/* 3D Silicon Housing */}
       <mesh position={[0, 0, 0]} castShadow receiveShadow>
-        <boxGeometry args={[3.8, 2.4, 0.5]} />
+        <boxGeometry args={[5.9, 2.5, 0.5]} />
         <meshStandardMaterial
           color="#161a23"
           metalness={0.7}
@@ -49,37 +49,37 @@ export const SimulatorRegisterFile: React.FC<SimulatorRegisterFileProps> = ({
       </mesh>
 
       {/* Gold Trim */}
-      <mesh position={[0, 1.22, 0]}>
-        <boxGeometry args={[3.6, 0.05, 0.45]} />
+      <mesh position={[0, 1.27, 0]}>
+        <boxGeometry args={[5.8, 0.05, 0.45]} />
         <meshStandardMaterial color="#fbbf24" metalness={0.9} roughness={0.1} />
       </mesh>
 
       {/* Output Port 1 Connector (Bottom-Left to ALU input A) */}
-      <mesh position={[-0.8, -1.25, 0]}>
+      <mesh position={[-1.2, -1.27, 0]}>
         <cylinderGeometry args={[0.08, 0.08, 0.2, 16]} />
         <meshStandardMaterial color="#ffd700" emissive="#ffd700" emissiveIntensity={0.8} />
       </mesh>
 
       {/* Output Port 2 Connector (Bottom-Right to ALU input B) */}
-      <mesh position={[0.8, -1.25, 0]}>
+      <mesh position={[1.2, -1.27, 0]}>
         <cylinderGeometry args={[0.08, 0.08, 0.2, 16]} />
         <meshStandardMaterial color="#38bdf8" emissive="#38bdf8" emissiveIntensity={0.8} />
       </mesh>
 
       {/* Write Port Connector (Left side from ALU Writeback bus) */}
-      <mesh position={[-1.95, 0.3, 0]} rotation={[0, 0, Math.PI / 2]}>
+      <mesh position={[-2.98, 0, 0]} rotation={[0, 0, Math.PI / 2]}>
         <cylinderGeometry args={[0.08, 0.08, 0.2, 16]} />
         <meshStandardMaterial color="#4ade80" emissive="#4ade80" emissiveIntensity={0.8} />
       </mesh>
 
       {/* Control Port Connector (Right side from CU) */}
-      <mesh position={[1.95, 0.1, 0]} rotation={[0, 0, Math.PI / 2]}>
+      <mesh position={[2.98, 0, 0]} rotation={[0, 0, Math.PI / 2]}>
         <cylinderGeometry args={[0.08, 0.08, 0.2, 16]} />
         <meshStandardMaterial color="#38bdf8" emissive="#38bdf8" emissiveIntensity={0.8} />
       </mesh>
 
       {/* High-Contrast Technical Label Overlay */}
-      <Html position={[0, 0, 0.28]} center transform distanceFactor={9} zIndexRange={[10, 40]}>
+      <Html position={[0, 0, 0.28]} center transform distanceFactor={7} zIndexRange={[10, 40]}>
         <div
           onClick={onInspect}
           style={{
@@ -209,8 +209,8 @@ export const SimulatorRegisterFile: React.FC<SimulatorRegisterFileProps> = ({
               paddingTop: '3px'
             }}
           >
-            <span>PORT 1: x1 ──► 20</span>
-            <span>PORT 2: x2 ──► 22</span>
+            <span>PORT 1: x1 ──► {registers.x1}</span>
+            <span>PORT 2: x2 ──► {registers.x2}</span>
             <span style={{ color: isWriteBack ? '#4ade80' : '#94a3b8', fontWeight: isWriteBack ? 700 : 400 }}>
               {isWriteBack ? 'WRITE PORT: x3 ← 42 COMMITTED' : 'WRITE PORT: STANDBY'}
             </span>

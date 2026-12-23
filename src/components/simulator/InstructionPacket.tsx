@@ -1,4 +1,5 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useRef } from 'react';
+import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { Html } from '@react-three/drei';
 
@@ -7,7 +8,10 @@ interface InstructionPacketProps {
   color: string;
   label: string;
   subLabel?: string;
-  progress: number; // 0.0 to 1.0
+  /** Shared 0..1 animation clock, advanced every frame by the parent */
+  clock: React.MutableRefObject<number>;
+  /** Part of the clock cycle during which this packet travels */
+  window?: [number, number];
   visible: boolean;
   labelOffset?: [number, number, number];
 }
@@ -17,7 +21,8 @@ export const InstructionPacket: React.FC<InstructionPacketProps> = ({
   color,
   label,
   subLabel,
-  progress,
+  clock,
+  window: [start, end] = [0, 1],
   visible,
   labelOffset = [0, 0.45, 0.35]
 }) => {
@@ -26,23 +31,26 @@ export const InstructionPacket: React.FC<InstructionPacketProps> = ({
     return new THREE.CatmullRomCurve3(vectors, false, 'catmullrom', 0.1);
   }, [points]);
 
+  const groupRef = useRef<THREE.Group>(null);
+  const labelRef = useRef<HTMLDivElement>(null);
+
+  useFrame(() => {
+    if (!groupRef.current) return;
+    const t = Math.max(0, Math.min(1, (clock.current - start) / (end - start)));
+    groupRef.current.visible = clock.current >= start && clock.current <= end;
+    curve.getPoint(t, groupRef.current.position);
+    // Fade the label near both ends of the bus so it never covers a component card
+    if (labelRef.current) {
+      labelRef.current.style.opacity = groupRef.current.visible
+        ? String(Math.min(1, t / 0.16, (1 - t) / 0.16))
+        : '0';
+    }
+  });
+
   if (!visible) return null;
 
-  const clampedT = Math.max(0, Math.min(1, progress));
-  const currentPos = curve.getPoint(clampedT);
-
-  // Smoothly fade and hide label near start and end of travel to prevent overlapping component housings
-  const edgeFade =
-    clampedT < 0.16
-      ? clampedT / 0.16
-      : clampedT > 0.84
-      ? (1 - clampedT) / 0.16
-      : 1;
-
-  const isLabelVisible = edgeFade > 0.05;
-
   return (
-    <group position={[currentPos.x, currentPos.y, currentPos.z]}>
+    <group ref={groupRef} position={points[0]}>
       {/* Glowing Packet Core */}
       <mesh>
         <sphereGeometry args={[0.16, 16, 16]} />
@@ -56,15 +64,15 @@ export const InstructionPacket: React.FC<InstructionPacketProps> = ({
       </mesh>
 
       {/* Floating High-Contrast Value Label with collision-free offset */}
-      {isLabelVisible && (
-        <Html
+      <Html
           position={labelOffset}
           center
           transform
-          distanceFactor={8.5}
+          distanceFactor={7.5}
           zIndexRange={[20, 100]}
         >
           <div
+            ref={labelRef}
             style={{
               background: 'rgba(9, 11, 16, 0.96)',
               border: `1.5px solid ${color}`,
@@ -79,8 +87,7 @@ export const InstructionPacket: React.FC<InstructionPacketProps> = ({
               flexDirection: 'column',
               alignItems: 'center',
               gap: '1px',
-              opacity: edgeFade,
-              transition: 'opacity 0.12s ease',
+              opacity: 0,
               backdropFilter: 'blur(8px)'
             }}
           >
@@ -93,8 +100,7 @@ export const InstructionPacket: React.FC<InstructionPacketProps> = ({
               </span>
             )}
           </div>
-        </Html>
-      )}
+      </Html>
     </group>
   );
 };

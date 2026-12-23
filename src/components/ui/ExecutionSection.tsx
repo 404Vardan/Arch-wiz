@@ -38,7 +38,7 @@ export const ExecutionSection: React.FC<ExecutionSectionProps> = ({
 
   // Why it matters concept for each stage
   const WHY_IT_MATTERS: Record<number, string> = {
-    0: 'Von Neumann architectures isolate memory access to the Fetch stage so instructions and data never contend for the memory bus in single-cycle pipelines.',
+    0: 'Every instruction starts with a memory read, so fetch speed limits the whole processor. That is why pipelines use a separate instruction cache: a fetch never has to compete with a load or store for the same memory port.',
     1: 'Instruction decoding splits the single 32-bit machine word into control lines in parallel, driving ALU multiplexers and register read enables without software overhead.',
     2: 'High-performance register files incorporate dual independent read ports, allowing both source operands (rs1 and rs2) to be retrieved concurrently in a single clock phase.',
     3: 'The ALU executes pure combinational logic with zero side effects. The destination register x3 is strictly not updated until the dedicated Write-Back stage commits the result.',
@@ -72,7 +72,7 @@ export const ExecutionSection: React.FC<ExecutionSectionProps> = ({
           <div
             style={{
               fontFamily: "'JetBrains Mono', monospace",
-              fontSize: '9px',
+              fontSize: '10px',
               letterSpacing: '0.14em',
               color: '#ff6a00',
               textTransform: 'uppercase'
@@ -94,7 +94,7 @@ export const ExecutionSection: React.FC<ExecutionSectionProps> = ({
           <div
             style={{
               fontFamily: "'JetBrains Mono', monospace",
-              fontSize: '10px',
+              fontSize: '11px',
               color: '#8b949e'
             }}
           >
@@ -102,7 +102,7 @@ export const ExecutionSection: React.FC<ExecutionSectionProps> = ({
           </div>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0, whiteSpace: 'nowrap' }}>
           {onOpenSimulationLab && (
             <button
               onClick={() => {
@@ -112,7 +112,7 @@ export const ExecutionSection: React.FC<ExecutionSectionProps> = ({
               className="btn-primary"
               style={{
                 padding: '5px 9px',
-                fontSize: '10px',
+                fontSize: '11px',
                 background: '#ff6a00',
                 color: '#000000'
               }}
@@ -133,7 +133,7 @@ export const ExecutionSection: React.FC<ExecutionSectionProps> = ({
               border: '1px solid rgba(255, 106, 0, 0.3)',
               borderRadius: '2px',
               fontFamily: "'JetBrains Mono', monospace",
-              fontSize: '10px',
+              fontSize: '11px',
               color: '#ff6a00',
               fontWeight: 600
             }}
@@ -181,7 +181,7 @@ export const ExecutionSection: React.FC<ExecutionSectionProps> = ({
                 borderRadius: '2px',
                 cursor: 'pointer',
                 fontFamily: "'JetBrains Mono', monospace",
-                fontSize: '9px',
+                fontSize: '10px',
                 fontWeight: 600,
                 letterSpacing: '0.04em',
                 textAlign: 'center',
@@ -220,7 +220,7 @@ export const ExecutionSection: React.FC<ExecutionSectionProps> = ({
           <span
             style={{
               fontFamily: "'JetBrains Mono', monospace",
-              fontSize: '9px',
+              fontSize: '10px',
               color: '#ff8533'
             }}
           >
@@ -256,7 +256,7 @@ export const ExecutionSection: React.FC<ExecutionSectionProps> = ({
           <span
             style={{
               fontFamily: "'JetBrains Mono', monospace",
-              fontSize: '9px',
+              fontSize: '10px',
               letterSpacing: '0.08em',
               textTransform: 'uppercase',
               color: '#ff8533',
@@ -268,7 +268,7 @@ export const ExecutionSection: React.FC<ExecutionSectionProps> = ({
           <span
             style={{
               fontFamily: "'JetBrains Mono', monospace",
-              fontSize: '9px',
+              fontSize: '10px',
               color: '#38bdf8'
             }}
           >
@@ -390,7 +390,7 @@ export const ExecutionSection: React.FC<ExecutionSectionProps> = ({
         <div
           style={{
             fontFamily: "'JetBrains Mono', monospace",
-            fontSize: '10px',
+            fontSize: '11px',
             color: '#e6edf3',
             background: 'rgba(0,0,0,0.3)',
             padding: '5px 8px',
@@ -436,7 +436,7 @@ export const ExecutionSection: React.FC<ExecutionSectionProps> = ({
           <div
             style={{
               fontFamily: "'JetBrains Mono', monospace",
-              fontSize: '9px',
+              fontSize: '10px',
               letterSpacing: '0.08em',
               textTransform: 'uppercase',
               color: '#ff8533',
@@ -451,7 +451,7 @@ export const ExecutionSection: React.FC<ExecutionSectionProps> = ({
               gridTemplateColumns: 'repeat(4, 1fr)',
               gap: '4px',
               fontFamily: "'JetBrains Mono', monospace",
-              fontSize: '10px'
+              fontSize: '11px'
             }}
           >
             <div style={{ background: 'rgba(0,0,0,0.4)', padding: '3px 6px', borderRadius: '2px' }}>
@@ -507,7 +507,7 @@ export const ExecutionSection: React.FC<ExecutionSectionProps> = ({
             borderRadius: '2px'
           }}
         >
-          <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '9px', color: '#8b949e' }}>
+          <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '10px', color: '#8b949e' }}>
             x1 (SRC 1)
           </div>
           <div
@@ -532,7 +532,7 @@ export const ExecutionSection: React.FC<ExecutionSectionProps> = ({
             borderRadius: '2px'
           }}
         >
-          <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '9px', color: '#8b949e' }}>
+          <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '10px', color: '#8b949e' }}>
             x2 (SRC 2)
           </div>
           <div
@@ -557,13 +557,14 @@ export const ExecutionSection: React.FC<ExecutionSectionProps> = ({
             borderRadius: '2px'
           }}
         >
-          <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '9px', color: '#8b949e' }}>
+          <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '10px', color: '#8b949e' }}>
             ALU CORE
           </div>
           <div
             style={{
               fontFamily: "'JetBrains Mono', monospace",
               fontSize: '11px',
+              overflowWrap: 'anywhere',
               fontWeight: 600,
               color: currentStage.cpuState.aluResult !== null ? '#ff6a00' : '#8b949e',
               marginTop: '2px'
@@ -583,7 +584,7 @@ export const ExecutionSection: React.FC<ExecutionSectionProps> = ({
             transition: 'all 0.25s ease'
           }}
         >
-          <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '9px', color: isCompleted ? '#4ade80' : '#ff6a00' }}>
+          <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '10px', color: isCompleted ? '#4ade80' : '#ff6a00' }}>
             x3 (DEST)
           </div>
           <div
@@ -615,7 +616,7 @@ export const ExecutionSection: React.FC<ExecutionSectionProps> = ({
         <div
           style={{
             fontFamily: "'JetBrains Mono', monospace",
-            fontSize: '9px',
+            fontSize: '10px',
             letterSpacing: '0.08em',
             textTransform: 'uppercase',
             color: '#38bdf8',
@@ -654,7 +655,7 @@ export const ExecutionSection: React.FC<ExecutionSectionProps> = ({
               onPlayToggle();
             }}
             className="btn-primary"
-            style={{ padding: '6px 14px', fontSize: '10px' }}
+            style={{ padding: '6px 14px', fontSize: '11px' }}
           >
             {isPlaying ? <Pause size={11} /> : <Play size={11} />}
             <span>{isPlaying ? 'PAUSE' : 'PLAY'}</span>
@@ -669,7 +670,7 @@ export const ExecutionSection: React.FC<ExecutionSectionProps> = ({
               onStep();
             }}
             className="btn-secondary"
-            style={{ padding: '6px 12px', fontSize: '10px' }}
+            style={{ padding: '6px 12px', fontSize: '11px' }}
             title="Step to next stage"
           >
             <SkipForward size={11} />
@@ -682,8 +683,9 @@ export const ExecutionSection: React.FC<ExecutionSectionProps> = ({
               onReset();
             }}
             className="btn-secondary"
-            style={{ padding: '6px 10px', fontSize: '10px' }}
+            style={{ padding: '6px 10px', fontSize: '11px' }}
             title="Reset to Fetch stage"
+            aria-label="Reset to Fetch stage"
           >
             <RotateCcw size={11} />
           </button>
@@ -692,7 +694,7 @@ export const ExecutionSection: React.FC<ExecutionSectionProps> = ({
         <div
           style={{
             fontFamily: "'JetBrains Mono', monospace",
-            fontSize: '10px',
+            fontSize: '11px',
             color: isCompleted ? '#4ade80' : '#8b949e',
             fontWeight: isCompleted ? 700 : 500
           }}

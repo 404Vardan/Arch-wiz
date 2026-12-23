@@ -9,7 +9,7 @@ interface FinalSectionProps {
   onExplore: () => void;
   onViewExecution: () => void;
   onResetToTop: () => void;
-  onOpenSimulator: () => void;
+  onOpenSimulationLab: () => void;
   isInspectorOpen?: boolean;
 }
 
@@ -18,7 +18,7 @@ export const FinalSection: React.FC<FinalSectionProps> = ({
   onExplore,
   onViewExecution,
   onResetToTop,
-  onOpenSimulator,
+  onOpenSimulationLab,
   isInspectorOpen = false
 }) => {
   const isVisible = isZoneActive(scrollProgress, 'FINAL') && !isInspectorOpen;
@@ -38,12 +38,13 @@ export const FinalSection: React.FC<FinalSectionProps> = ({
         justifyContent: 'center',
         alignItems: 'center',
         textAlign: 'center',
-        padding: '0 24px',
+        padding: '64px 24px 16px',
+        overflowY: 'auto',
         background: 'radial-gradient(circle at center, rgba(10, 11, 13, 0.4) 0%, rgba(10, 11, 13, 0.9) 100%)',
         animation: 'fadeIn 0.4s ease-out'
       }}
     >
-      <div style={{ maxWidth: '680px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '20px' }}>
+      <div style={{ maxWidth: '900px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '20px' }}>
         {/* Eyebrow */}
         <div
           style={{
@@ -65,7 +66,7 @@ export const FinalSection: React.FC<FinalSectionProps> = ({
         <h2
           style={{
             fontFamily: "'Space Grotesk', sans-serif",
-            fontSize: 'clamp(36px, 5.5vw, 68px)',
+            fontSize: 'clamp(30px, min(5.5vw, 9vh), 68px)',
             fontWeight: 700,
             letterSpacing: '-0.02em',
             lineHeight: 1.05,
@@ -95,13 +96,13 @@ export const FinalSection: React.FC<FinalSectionProps> = ({
           <button
             onClick={() => {
               audio.playClick();
-              onOpenSimulator();
+              onOpenSimulationLab();
             }}
             className="btn-primary"
             style={{ padding: '14px 28px', background: '#ff6a00', border: '1px solid #ff6a00' }}
           >
             <Cpu size={15} />
-            <span>OPEN SIMULATOR LAB</span>
+            <span>OPEN CPU SIMULATOR</span>
           </button>
 
           <button
@@ -135,6 +136,7 @@ export const FinalSection: React.FC<FinalSectionProps> = ({
             className="btn-secondary"
             style={{ padding: '14px 18px' }}
             title="Replay from start"
+            aria-label="Replay from start"
           >
             <RotateCcw size={14} />
           </button>
@@ -143,16 +145,16 @@ export const FinalSection: React.FC<FinalSectionProps> = ({
         {/* Bottom Credits */}
         <div
           style={{
-            marginTop: '40px',
+            marginTop: 'min(40px, 3vh)',
             borderTop: '1px solid rgba(255, 255, 255, 0.08)',
             paddingTop: '20px',
             display: 'flex',
             flexDirection: 'column',
             gap: '4px',
             fontFamily: "'JetBrains Mono', monospace",
-            fontSize: '10px',
+            fontSize: '11px',
             letterSpacing: '0.1em',
-            color: '#57606a'
+            color: '#8b949e'
           }}
         >
           <div>COMPUTER ORGANIZATION & ARCHITECTURE — PBL</div>

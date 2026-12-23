@@ -62,10 +62,10 @@ To provide maximum pedagogical clarity without compromising technical rigor, ARC
   - *Memory Array Load & Store*: Illustrates SRAM read/write operations with pointer arithmetic.
   - *Bitwise Masking & Logic*: Visualizes bitfield filtering and masking operations.
 - **16-Register Bank ($R_0 \to R_{15}$)**: Real-time register state table with writeback pulse animations ($R_0$ hardwired to $0$).
-- **SRAM Data Memory Segment**: Visual table of data memory addresses (`0x1000`–`0x100C`).
+- **Data Memory Segment**: Table of data memory words, starting with `0x1000`–`0x100C` and growing as programs store elsewhere.
 
 ### 5. Freeform Custom Assembly Lexer & Interactive Compiler
-- **Built-in Parser**: Assembles user-written assembly code into executable microarchitectural instructions.
+- **Built-in Parser**: Assembles user-written code, with labels (`LOOP:`), comments (`#`), and absolute (`0x1000`) or base+offset (`4(R2)`) addresses. Branch targets are a label or an instruction number.
 - **Supported Operations**: `ADD`, `SUB`, `ADDI`, `SUBI`, `AND`, `OR`, `SLT`, `LOAD`, `STORE`, `BEQ`, `BNE`, `NOP`.
 - **Immediate Syntax Diagnostics**: Real-time syntax and range validation with informative error messages.
 - **Step & Run Modes**: Single-step execution with pointer arrow updates or continuous execution.
@@ -77,10 +77,10 @@ To provide maximum pedagogical clarity without compromising technical rigor, ARC
   - `SET INDEX [3:2]`: 2 bits indexing 1 of 4 sets ($S_0$ through $S_3$).
   - `BYTE OFFSET [1:0]`: 2 bits selecting the byte within the 4-byte line.
 - **Live Cache Line Matrix**: Visualizes sets with valid bits, tags, and cached data blocks.
-- **Hit vs Miss Simulation**: Interactive **Test Cache Miss** (triggers RAM fetch and line refill) and **Test Cache Hit** (instantaneous SRAM match) with real-time hit-rate tracking.
+- **Hit vs Miss Simulation**: Pick an address to look up. Hits, misses, refills and evictions come from the actual cache contents, with real-time hit-rate tracking.
 
 ### 7. Pipeline Multi-Instruction Lanes & Hazard Forwarding
-- **Clock-Cycle Timing Lanes**: Multi-instruction cycle grid ($I_1, I_2, I_3$ over Cycles 1–8) displaying instruction positions, active stages, stalls, and forwarding bypasses.
+- **Clock-Cycle Timing Lanes**: Multi-instruction cycle grid ($I_1, I_2, I_3$ over 7 cycles, or 9 with stalls) displaying instruction positions, active stages, stalls, and forwarding bypasses.
 - **3 Comparative Modes**:
   - `IDEAL`: 1 instruction completed per cycle ($\text{CPI} = 1.0$).
   - `DATA HAZARD (2 STALLS)`: Visualizes Read-After-Write (RAW) data dependency with inserted `NOP` bubble cycles.
@@ -145,6 +145,12 @@ npm run dev
 ```
 
 Open [http://localhost:5173](http://localhost:5173) in your browser.
+
+### Tests
+
+```bash
+npm test
+```
 
 ### Production Build
 

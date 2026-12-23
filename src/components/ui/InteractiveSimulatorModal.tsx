@@ -1,6 +1,25 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import { X, Play, Pause, SkipForward, RotateCcw, Cpu, Terminal, Layers, ArrowRight, Code, Database, AlertCircle, CheckCircle2 } from 'lucide-react';
+import {
+  assemble,
+  formatAddress,
+  initialMachine,
+  MachineState,
+  PROGRAM_PRESETS,
+  ProgramInstruction,
+  stepProgram,
+  TEXT_BASE
+} from '../../engine/assembler';
+import {
+  describeInstruction,
+  EncodedField,
+  encodeInstruction,
+  INSTRUCTION_CATALOG,
+  InstructionType,
+  operandRange
+} from '../../engine/instructionModel';
 import { audio } from '../../utils/audio';
+import { useDialog, useScrollLock } from '../../utils/useModal';
 
 interface InteractiveSimulatorModalProps {
   isOpen: boolean;
@@ -9,454 +28,74 @@ interface InteractiveSimulatorModalProps {
 
 type SimulatorTab = 'SINGLE_INST' | 'PROGRAM_RUNNER';
 
-type InstructionType = 'ADD' | 'SUB' | 'AND' | 'OR' | 'SLT' | 'ADDI' | 'SUBI' | 'LOAD' | 'STORE' | 'BEQ' | 'BNE';
-
-interface InstructionDef {
-  type: InstructionType;
-  format: 'R' | 'I' | 'S' | 'B';
-  opcode: string;
-  funct3: string;
-  funct7?: string;
-  desc: string;
-  defaultR1: number;
-  defaultR2: number;
-  defaultDest: string;
-}
-
-const INSTRUCTION_CATALOG: Record<InstructionType, InstructionDef> = {
-  ADD: {
-    type: 'ADD',
-    format: 'R',
-    opcode: '0110011',
-    funct3: '000',
-    funct7: '0000000',
-    desc: 'Arithmetic addition: Rd = Rs1 + Rs2',
-    defaultR1: 25,
-    defaultR2: 17,
-    defaultDest: 'R3'
-  },
-  SUB: {
-    type: 'SUB',
-    format: 'R',
-    opcode: '0110011',
-    funct3: '000',
-    funct7: '0100000',
-    desc: 'Arithmetic subtraction: Rd = Rs1 - Rs2',
-    defaultR1: 64,
-    defaultR2: 22,
-    defaultDest: 'R3'
-  },
-  AND: {
-    type: 'AND',
-    format: 'R',
-    opcode: '0110011',
-    funct3: '111',
-    funct7: '0000000',
-    desc: 'Bitwise logical AND: Rd = Rs1 & Rs2',
-    defaultR1: 15,
-    defaultR2: 9,
-    defaultDest: 'R3'
-  },
-  OR: {
-    type: 'OR',
-    format: 'R',
-    opcode: '0110011',
-    funct3: '110',
-    funct7: '0000000',
-    desc: 'Bitwise logical OR: Rd = Rs1 | Rs2',
-    defaultR1: 12,
-    defaultR2: 3,
-    defaultDest: 'R3'
-  },
-  SLT: {
-    type: 'SLT',
-    format: 'R',
-    opcode: '0110011',
-    funct3: '010',
-    funct7: '0000000',
-    desc: 'Set Less Than: Rd = (Rs1 < Rs2) ? 1 : 0',
-    defaultR1: 14,
-    defaultR2: 40,
-    defaultDest: 'R3'
-  },
-  ADDI: {
-    type: 'ADDI',
-    format: 'I',
-    opcode: '0010011',
-    funct3: '000',
-    desc: 'Add Immediate: Rd = Rs1 + Imm',
-    defaultR1: 15,
-    defaultR2: 10,
-    defaultDest: 'R3'
-  },
-  SUBI: {
-    type: 'SUBI',
-    format: 'I',
-    opcode: '0010011',
-    funct3: '000',
-    desc: 'Subtract Immediate (ADDI with negative Imm): Rd = Rs1 - Imm',
-    defaultR1: 30,
-    defaultR2: 8,
-    defaultDest: 'R3'
-  },
-  LOAD: {
-    type: 'LOAD',
-    format: 'I',
-    opcode: '0000011',
-    funct3: '010',
-    desc: 'Memory Read: Rd = Mem[Rs1 + Offset]',
-    defaultR1: 4,
-    defaultR2: 0,
-    defaultDest: 'R3'
-  },
-  STORE: {
-    type: 'STORE',
-    format: 'S',
-    opcode: '0100011',
-    funct3: '010',
-    desc: 'Memory Write: Mem[Rs1 + Offset] = Rs2',
-    defaultR1: 4,
-    defaultR2: 88,
-    defaultDest: 'MEM[4]'
-  },
-  BEQ: {
-    type: 'BEQ',
-    format: 'B',
-    opcode: '1100011',
-    funct3: '000',
-    desc: 'Branch if Equal: if (Rs1 == Rs2) PC += Offset',
-    defaultR1: 10,
-    defaultR2: 10,
-    defaultDest: 'PC + 8'
-  },
-  BNE: {
-    type: 'BNE',
-    format: 'B',
-    opcode: '1100011',
-    funct3: '001',
-    desc: 'Branch if Not Equal: if (Rs1 != Rs2) PC += Offset',
-    defaultR1: 10,
-    defaultR2: 4,
-    defaultDest: 'PC + 8'
-  }
+const FIELD_COLORS: Record<EncodedField['kind'], string> = {
+  imm: '#fbbf24',
+  reg: '#38bdf8',
+  funct: '#e5a93c',
+  rd: '#ff6a00',
+  opcode: '#ef4444'
 };
 
-interface ProgramInstruction {
-  pc: number;
-  asm: string;
-  comment: string;
-  execute: (
-    regs: number[],
-    mem: Record<string, number>
-  ) => { regs: number[]; mem: Record<string, number>; nextPc: number; modifiedReg?: number };
-}
+const DEFAULT_SOURCE = `# Sum 5 + 4 + 3 + 2 + 1 and store it
+ADDI R2, R0, 5
+LOOP: ADD R1, R1, R2
+SUBI R2, R2, 1
+BNE R2, R0, LOOP
+STORE R1, 0x1008`;
 
-interface AssemblyProgram {
-  id: string;
-  name: string;
-  description: string;
-  initialRegs: number[];
-  initialMem: Record<string, number>;
-  instructions: ProgramInstruction[];
-}
+/** Number input that tolerates half-typed values ("-", "") and clamps to its range. */
+const OperandInput: React.FC<{
+  label: string;
+  value: number;
+  range: [number, number];
+  onChange: (value: number) => void;
+}> = ({ label, value, range: [min, max], onChange }) => {
+  const [text, setText] = useState(String(value));
+  useEffect(() => {
+    setText((current) => (current !== '' && Number(current) === value ? current : String(value)));
+  }, [value]);
 
-const PROGRAM_PRESETS: Record<string, AssemblyProgram> = {
-  SUM_LOOP: {
-    id: 'SUM_LOOP',
-    name: 'Accumulator Loop (Sum 1 to 4)',
-    description: 'Loops 4 times to compute 4 + 3 + 2 + 1 = 10 into R1.',
-    initialRegs: [0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-    initialMem: { '0x1000': 0, '0x1004': 0, '0x1008': 0, '0x100C': 0 },
-    instructions: [
-      {
-        pc: 0,
-        asm: 'ADDI R1, R0, 0',
-        comment: 'Initialize sum (R1) = 0',
-        execute: (r, m) => {
-          const nextR = [...r];
-          nextR[1] = 0;
-          return { regs: nextR, mem: m, nextPc: 1, modifiedReg: 1 };
-        }
-      },
-      {
-        pc: 1,
-        asm: 'ADDI R2, R0, 4',
-        comment: 'Initialize counter (R2) = 4',
-        execute: (r, m) => {
-          const nextR = [...r];
-          nextR[2] = 4;
-          return { regs: nextR, mem: m, nextPc: 2, modifiedReg: 2 };
-        }
-      },
-      {
-        pc: 2,
-        asm: 'ADD  R1, R1, R2',
-        comment: 'Accumulate: R1 = R1 + R2',
-        execute: (r, m) => {
-          const nextR = [...r];
-          nextR[1] = nextR[1] + nextR[2];
-          return { regs: nextR, mem: m, nextPc: 3, modifiedReg: 1 };
-        }
-      },
-      {
-        pc: 3,
-        asm: 'SUBI R2, R2, 1',
-        comment: 'Decrement counter: R2 = R2 - 1',
-        execute: (r, m) => {
-          const nextR = [...r];
-          nextR[2] = Math.max(0, nextR[2] - 1);
-          return { regs: nextR, mem: m, nextPc: 4, modifiedReg: 2 };
-        }
-      },
-      {
-        pc: 4,
-        asm: 'BNE  R2, R0, -2',
-        comment: 'If R2 != 0, branch back to ADD (PC = 2)',
-        execute: (r, m) => {
-          const shouldBranch = r[2] > 0;
-          return { regs: r, mem: m, nextPc: shouldBranch ? 2 : 5 };
-        }
-      }
-    ]
-  },
-  ARRAY_OPS: {
-    id: 'ARRAY_OPS',
-    name: 'Memory Array Load & Store',
-    description: 'Loads values from RAM, computes sum, and writes result back to RAM.',
-    initialRegs: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-    initialMem: { '0x1000': 45, '0x1004': 55, '0x1008': 0, '0x100C': 0 },
-    instructions: [
-      {
-        pc: 0,
-        asm: 'LOAD  R1, 0x1000',
-        comment: 'Load value 45 from Mem[0x1000] into R1',
-        execute: (r, m) => {
-          const nextR = [...r];
-          nextR[1] = m['0x1000'] || 45;
-          return { regs: nextR, mem: m, nextPc: 1, modifiedReg: 1 };
-        }
-      },
-      {
-        pc: 1,
-        asm: 'LOAD  R2, 0x1004',
-        comment: 'Load value 55 from Mem[0x1004] into R2',
-        execute: (r, m) => {
-          const nextR = [...r];
-          nextR[2] = m['0x1004'] || 55;
-          return { regs: nextR, mem: m, nextPc: 2, modifiedReg: 2 };
-        }
-      },
-      {
-        pc: 2,
-        asm: 'ADD   R3, R1, R2',
-        comment: 'Compute: R3 = 45 + 55 = 100',
-        execute: (r, m) => {
-          const nextR = [...r];
-          nextR[3] = nextR[1] + nextR[2];
-          return { regs: nextR, mem: m, nextPc: 3, modifiedReg: 3 };
-        }
-      },
-      {
-        pc: 3,
-        asm: 'STORE R3, 0x1008',
-        comment: 'Write 100 into Mem[0x1008]',
-        execute: (r, m) => {
-          const nextM = { ...m, '0x1008': r[3] };
-          return { regs: r, mem: nextM, nextPc: 4 };
-        }
-      }
-    ]
-  },
-  BITWISE_MASK: {
-    id: 'BITWISE_MASK',
-    name: 'Bitwise Masking & Logic',
-    description: 'Applies logical AND and OR bitwise masks across registers.',
-    initialRegs: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-    initialMem: { '0x1000': 0, '0x1004': 0, '0x1008': 0, '0x100C': 0 },
-    instructions: [
-      {
-        pc: 0,
-        asm: 'ADDI R1, R0, 0x0F',
-        comment: 'R1 = 0x0F (15 in binary: 00001111)',
-        execute: (r, m) => {
-          const nextR = [...r];
-          nextR[1] = 15;
-          return { regs: nextR, mem: m, nextPc: 1, modifiedReg: 1 };
-        }
-      },
-      {
-        pc: 1,
-        asm: 'ADDI R2, R0, 0x09',
-        comment: 'R2 = 0x09 (9 in binary: 00001001)',
-        execute: (r, m) => {
-          const nextR = [...r];
-          nextR[2] = 9;
-          return { regs: nextR, mem: m, nextPc: 2, modifiedReg: 2 };
-        }
-      },
-      {
-        pc: 2,
-        asm: 'AND  R3, R1, R2',
-        comment: 'R3 = 15 & 9 = 9 (00001001)',
-        execute: (r, m) => {
-          const nextR = [...r];
-          nextR[3] = nextR[1] & nextR[2];
-          return { regs: nextR, mem: m, nextPc: 3, modifiedReg: 3 };
-        }
-      },
-      {
-        pc: 3,
-        asm: 'OR   R4, R1, R2',
-        comment: 'R4 = 15 | 9 = 15 (00001111)',
-        execute: (r, m) => {
-          const nextR = [...r];
-          nextR[4] = nextR[1] | nextR[2];
-          return { regs: nextR, mem: m, nextPc: 4, modifiedReg: 4 };
-        }
-      }
-    ]
-  }
+  return (
+    <label style={{ flex: 1, minWidth: 0 }}>
+      <span
+        style={{
+          display: 'block',
+          fontFamily: "'JetBrains Mono', monospace",
+          fontSize: '11px',
+          color: '#8b949e',
+          marginBottom: '4px'
+        }}
+      >
+        {label}
+      </span>
+      <input
+        type="number"
+        step={1}
+        min={min}
+        max={max}
+        value={text}
+        onChange={(e) => {
+          setText(e.target.value);
+          const parsed = Math.trunc(Number(e.target.value));
+          if (e.target.value !== '' && Number.isFinite(parsed)) {
+            onChange(Math.max(min, Math.min(max, parsed)));
+          }
+        }}
+        onBlur={() => setText(String(value))}
+        style={{
+          width: '100%',
+          padding: '8px 10px',
+          background: '#090a0d',
+          border: '1px solid rgba(255, 255, 255, 0.12)',
+          color: '#ffffff',
+          fontFamily: "'JetBrains Mono', monospace",
+          fontSize: '13px',
+          borderRadius: '2px'
+        }}
+      />
+    </label>
+  );
 };
-
-// Parser for custom freeform assembly
-function parseCustomAssembly(source: string): { instructions: ProgramInstruction[]; error?: string } {
-  const lines = source.split('\n').map((l) => l.trim()).filter((l) => l.length > 0 && !l.startsWith('#'));
-  const instructions: ProgramInstruction[] = [];
-
-  for (let i = 0; i < lines.length; i++) {
-    const rawLine = lines[i];
-    const cleanLine = rawLine.split('#')[0].trim();
-    if (!cleanLine) continue;
-
-    // Tokens: OP arg1, arg2, arg3
-    const parts = cleanLine.split(/[\s,]+/);
-    const op = parts[0].toUpperCase();
-
-    const parseReg = (name: string): number | null => {
-      const match = name.match(/^R(\d+)$/i);
-      if (!match) return null;
-      const num = parseInt(match[1], 10);
-      return num >= 0 && num <= 15 ? num : null;
-    };
-
-    const parseImm = (val: string): number => {
-      if (val.startsWith('0x') || val.startsWith('0X')) return parseInt(val, 16);
-      return parseInt(val, 10);
-    };
-
-    const currIndex = instructions.length;
-
-    if (op === 'ADD' || op === 'SUB' || op === 'AND' || op === 'OR' || op === 'SLT') {
-      const rd = parseReg(parts[1]);
-      const rs1 = parseReg(parts[2]);
-      const rs2 = parseReg(parts[3]);
-      if (rd === null || rs1 === null || rs2 === null) {
-        return { instructions: [], error: `Line ${i + 1}: Invalid register syntax for ${op}. Use format: ${op} Rd, Rs1, Rs2 (e.g. ${op} R3, R1, R2)` };
-      }
-      instructions.push({
-        pc: currIndex,
-        asm: `${op} R${rd}, R${rs1}, R${rs2}`,
-        comment: `${op} operation → R${rd}`,
-        execute: (r, m) => {
-          const nextR = [...r];
-          let val = 0;
-          if (op === 'ADD') val = r[rs1] + r[rs2];
-          if (op === 'SUB') val = r[rs1] - r[rs2];
-          if (op === 'AND') val = r[rs1] & r[rs2];
-          if (op === 'OR') val = r[rs1] | r[rs2];
-          if (op === 'SLT') val = r[rs1] < r[rs2] ? 1 : 0;
-          if (rd !== 0) nextR[rd] = val; // R0 is hardwired to 0
-          return { regs: nextR, mem: m, nextPc: currIndex + 1, modifiedReg: rd !== 0 ? rd : undefined };
-        }
-      });
-    } else if (op === 'ADDI' || op === 'SUBI') {
-      const rd = parseReg(parts[1]);
-      const rs1 = parseReg(parts[2]);
-      const imm = parseImm(parts[3]);
-      if (rd === null || rs1 === null || isNaN(imm)) {
-        return { instructions: [], error: `Line ${i + 1}: Invalid immediate syntax for ${op}. Use format: ${op} Rd, Rs1, Imm (e.g. ${op} R1, R0, 10)` };
-      }
-      instructions.push({
-        pc: currIndex,
-        asm: `${op} R${rd}, R${rs1}, ${parts[3]}`,
-        comment: `${op} immediate value ${imm} → R${rd}`,
-        execute: (r, m) => {
-          const nextR = [...r];
-          let val = op === 'ADDI' ? r[rs1] + imm : r[rs1] - imm;
-          if (rd !== 0) nextR[rd] = val;
-          return { regs: nextR, mem: m, nextPc: currIndex + 1, modifiedReg: rd !== 0 ? rd : undefined };
-        }
-      });
-    } else if (op === 'LOAD') {
-      const rd = parseReg(parts[1]);
-      const addrStr = parts[2];
-      if (rd === null || !addrStr) {
-        return { instructions: [], error: `Line ${i + 1}: Invalid syntax for LOAD. Format: LOAD Rd, 0x1000` };
-      }
-      instructions.push({
-        pc: currIndex,
-        asm: `LOAD R${rd}, ${addrStr}`,
-        comment: `Read Mem[${addrStr}] → R${rd}`,
-        execute: (r, m) => {
-          const nextR = [...r];
-          const val = m[addrStr] !== undefined ? m[addrStr] : 50;
-          if (rd !== 0) nextR[rd] = val;
-          return { regs: nextR, mem: m, nextPc: currIndex + 1, modifiedReg: rd !== 0 ? rd : undefined };
-        }
-      });
-    } else if (op === 'STORE') {
-      const rs = parseReg(parts[1]);
-      const addrStr = parts[2];
-      if (rs === null || !addrStr) {
-        return { instructions: [], error: `Line ${i + 1}: Invalid syntax for STORE. Format: STORE Rs, 0x1000` };
-      }
-      instructions.push({
-        pc: currIndex,
-        asm: `STORE R${rs}, ${addrStr}`,
-        comment: `Write R${rs} → Mem[${addrStr}]`,
-        execute: (r, m) => {
-          const nextM = { ...m, [addrStr]: r[rs] };
-          return { regs: r, mem: nextM, nextPc: currIndex + 1 };
-        }
-      });
-    } else if (op === 'BEQ' || op === 'BNE') {
-      const rs1 = parseReg(parts[1]);
-      const rs2 = parseReg(parts[2]);
-      const target = parseImm(parts[3]);
-      if (rs1 === null || rs2 === null || isNaN(target)) {
-        return { instructions: [], error: `Line ${i + 1}: Invalid syntax for ${op}. Format: ${op} Rs1, Rs2, TargetIndex (e.g. ${op} R1, R2, 0)` };
-      }
-      instructions.push({
-        pc: currIndex,
-        asm: `${op} R${rs1}, R${rs2}, ${parts[3]}`,
-        comment: `Branch to line ${target} if ${op === 'BEQ' ? 'R' + rs1 + ' == R' + rs2 : 'R' + rs1 + ' != R' + rs2}`,
-        execute: (r, m) => {
-          const cond = op === 'BEQ' ? r[rs1] === r[rs2] : r[rs1] !== r[rs2];
-          return {
-            regs: r,
-            mem: m,
-            nextPc: cond ? target : currIndex + 1
-          };
-        }
-      });
-    } else if (op === 'NOP') {
-      instructions.push({
-        pc: currIndex,
-        asm: 'NOP',
-        comment: 'No operation (pipeline stall bubble)',
-        execute: (r, m) => ({ regs: r, mem: m, nextPc: currIndex + 1 })
-      });
-    } else {
-      return { instructions: [], error: `Line ${i + 1}: Unsupported opcode '${op}'. Supported: ADD, SUB, ADDI, SUBI, AND, OR, SLT, LOAD, STORE, BEQ, BNE, NOP` };
-    }
-  }
-
-  if (instructions.length === 0) {
-    return { instructions: [], error: 'No valid assembly instructions found.' };
-  }
-
-  return { instructions };
-}
 
 export const InteractiveSimulatorModal: React.FC<InteractiveSimulatorModalProps> = ({
   isOpen,
@@ -471,310 +110,137 @@ export const InteractiveSimulatorModal: React.FC<InteractiveSimulatorModalProps>
   const [stageIndex, setStageIndex] = useState<number>(0);
   const [isAutoPlaying, setIsAutoPlaying] = useState<boolean>(false);
 
-  // Multi-Instruction Program Runner State
+  // Program runner: one machine state for presets and custom code
   const [activeProgramId, setActiveProgramId] = useState<string>('SUM_LOOP');
-  const [programPc, setProgramPc] = useState<number>(0);
-  const [cycleCount, setCycleCount] = useState<number>(0);
-  const [registers, setRegisters] = useState<number[]>(PROGRAM_PRESETS['SUM_LOOP'].initialRegs);
-  const [memory, setMemory] = useState<Record<string, number>>(PROGRAM_PRESETS['SUM_LOOP'].initialMem);
+  const [program, setProgram] = useState<ProgramInstruction[]>(
+    () => assemble(PROGRAM_PRESETS.SUM_LOOP.source).instructions
+  );
+  const [machine, setMachine] = useState<MachineState>(() => initialMachine());
+  const [retired, setRetired] = useState<number>(0);
   const [lastModifiedReg, setLastModifiedReg] = useState<number | null>(null);
+  const [lastModifiedAddr, setLastModifiedAddr] = useState<number | null>(null);
+  const [runtimeError, setRuntimeError] = useState<string | null>(null);
   const [isProgramRunning, setIsProgramRunning] = useState<boolean>(false);
 
-  // Custom Assembly State
-  const [customSource, setCustomSource] = useState<string>(
-    'ADDI R1, R0, 20\nADDI R2, R0, 22\nADD  R3, R1, R2\nSUB  R4, R3, R1\nSTORE R3, 0x1008'
-  );
-  const [customInstructions, setCustomInstructions] = useState<ProgramInstruction[]>([]);
+  // Custom assembly editor
+  const [customSource, setCustomSource] = useState<string>(DEFAULT_SOURCE);
+  const [assembledSource, setAssembledSource] = useState<string>(DEFAULT_SOURCE);
   const [customError, setCustomError] = useState<string | null>(null);
 
   // Reset single instruction state on selection
   useEffect(() => {
     const def = INSTRUCTION_CATALOG[selectedInst];
-    setR1Val(def.defaultR1);
-    setR2Val(def.defaultR2);
+    setR1Val(def.defaults[0]);
+    setR2Val(def.defaults[1]);
     setStageIndex(0);
     setIsAutoPlaying(false);
   }, [selectedInst]);
 
-  // Reset program runner when switching programs
-  useEffect(() => {
-    if (activeProgramId === 'CUSTOM') {
-      const parsed = parseCustomAssembly(customSource);
-      if (parsed.error) {
-        setCustomError(parsed.error);
-        setCustomInstructions([]);
-      } else {
-        setCustomError(null);
-        setCustomInstructions(parsed.instructions);
-      }
-      setRegisters([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
-      setMemory({ '0x1000': 0, '0x1004': 0, '0x1008': 0, '0x100C': 0 });
-    } else {
-      const prog = PROGRAM_PRESETS[activeProgramId];
-      setRegisters([...prog.initialRegs]);
-      setMemory({ ...prog.initialMem });
-      setCustomError(null);
-    }
-    setProgramPc(0);
-    setCycleCount(0);
-    setLastModifiedReg(null);
-    setIsProgramRunning(false);
-  }, [activeProgramId]);
-
   // Autoplay loop for single instruction
   useEffect(() => {
     if (!isAutoPlaying) return;
-    const timer = setInterval(() => {
-      setStageIndex((prev) => {
-        if (prev >= 4) {
-          setIsAutoPlaying(false);
-          return prev;
-        }
-        audio.playStep();
-        if (prev + 1 === 3) audio.playAluChime();
-        return prev + 1;
-      });
+    if (stageIndex >= 4) {
+      setIsAutoPlaying(false);
+      return;
+    }
+    const timer = setTimeout(() => {
+      audio.playStep();
+      if (stageIndex + 1 === 3) audio.playAluChime();
+      setStageIndex(stageIndex + 1);
     }, 1500);
+    return () => clearTimeout(timer);
+  }, [isAutoPlaying, stageIndex]);
 
-    return () => clearInterval(timer);
-  }, [isAutoPlaying]);
+  const isProgramDone = machine.pc >= program.length;
 
-  // Current instructions list based on preset or custom
-  const currentInstructions = activeProgramId === 'CUSTOM'
-    ? customInstructions
-    : PROGRAM_PRESETS[activeProgramId]?.instructions || [];
-
-  // Maintain fresh state ref to avoid interval thrashing and state updater races
-  const programStateRef = useRef({
-    registers,
-    memory,
-    programPc,
-    currentInstructions
-  });
-  programStateRef.current = {
-    registers,
-    memory,
-    programPc,
-    currentInstructions
+  const resetMachine = (memory?: Record<number, number>) => {
+    setIsProgramRunning(false);
+    setMachine(initialMachine(memory));
+    setRetired(0);
+    setLastModifiedReg(null);
+    setLastModifiedAddr(null);
+    setRuntimeError(null);
   };
 
-  // Autoplay loop for Multi-Instruction Program
+  const loadCustom = (source: string): boolean => {
+    const result = assemble(source);
+    setCustomError(result.error ?? null);
+    setProgram(result.instructions);
+    setAssembledSource(source);
+    resetMachine();
+    return !result.error;
+  };
+
+  const selectProgram = (id: string) => {
+    audio.playClick();
+    setActiveProgramId(id);
+    if (id === 'CUSTOM') {
+      loadCustom(customSource);
+    } else {
+      setProgram(assemble(PROGRAM_PRESETS[id].source).instructions);
+      resetMachine(PROGRAM_PRESETS[id].memory);
+    }
+  };
+
+  const stepMachine = () => {
+    if (isProgramDone || runtimeError) return;
+    const result = stepProgram(program, machine);
+    if (result.error) {
+      setRuntimeError(result.error);
+      setIsProgramRunning(false);
+      audio.playCacheMiss();
+      return;
+    }
+    audio.playStep();
+    setMachine({ regs: result.regs, mem: result.mem, pc: result.pc });
+    setRetired((count) => count + 1);
+    setLastModifiedReg(result.modifiedReg ?? null);
+    setLastModifiedAddr(result.modifiedAddr ?? null);
+    if (result.pc >= program.length) {
+      setIsProgramRunning(false);
+      audio.playAluChime();
+    }
+  };
+
+  // Autoplay: each completed step schedules the next one
   useEffect(() => {
     if (!isProgramRunning) return;
+    const timer = setTimeout(stepMachine, 1000);
+    return () => clearTimeout(timer);
+  }, [isProgramRunning, machine]);
 
-    const timer = setInterval(() => {
-      const {
-        registers: currRegs,
-        memory: currMem,
-        programPc: currPc,
-        currentInstructions: currInsts
-      } = programStateRef.current;
+  // Closing the lab stops playback
+  useEffect(() => {
+    if (!isOpen) {
+      setIsAutoPlaying(false);
+      setIsProgramRunning(false);
+    }
+  }, [isOpen]);
 
-      if (currPc >= currInsts.length) {
-        setIsProgramRunning(false);
-        audio.playAluChime();
-        return;
-      }
-
-      const inst = currInsts[currPc];
-      audio.playStep();
-      setCycleCount((c) => c + 1);
-
-      const res = inst.execute(currRegs, currMem);
-      setRegisters(res.regs);
-      setMemory(res.mem);
-      if (res.modifiedReg !== undefined) {
-        setLastModifiedReg(res.modifiedReg);
-      }
-      setProgramPc(res.nextPc);
-
-      if (res.nextPc >= currInsts.length) {
-        setIsProgramRunning(false);
-        audio.playAluChime();
-      }
-    }, 1000);
-
-    return () => clearInterval(timer);
-  }, [isProgramRunning]);
+  useDialog(isOpen, onClose);
+  useScrollLock(isOpen);
 
   if (!isOpen) return null;
 
-  // Single Instruction calculation
   const currentDef = INSTRUCTION_CATALOG[selectedInst];
-  let computedResult = 0;
-  let aluFormula = '';
-  switch (selectedInst) {
-    case 'ADD':
-      computedResult = r1Val + r2Val;
-      aluFormula = `${r1Val} + ${r2Val} = ${computedResult}`;
-      break;
-    case 'SUB':
-      computedResult = r1Val - r2Val;
-      aluFormula = `${r1Val} - ${r2Val} = ${computedResult}`;
-      break;
-    case 'AND':
-      computedResult = r1Val & r2Val;
-      aluFormula = `${r1Val} AND ${r2Val} = ${computedResult}`;
-      break;
-    case 'OR':
-      computedResult = r1Val | r2Val;
-      aluFormula = `${r1Val} OR ${r2Val} = ${computedResult}`;
-      break;
-    case 'SLT':
-      computedResult = r1Val < r2Val ? 1 : 0;
-      aluFormula = `${r1Val} < ${r2Val} → ${computedResult}`;
-      break;
-    case 'ADDI':
-      computedResult = r1Val + r2Val;
-      aluFormula = `${r1Val} + ${r2Val} (Imm) = ${computedResult}`;
-      break;
-    case 'SUBI':
-      computedResult = r1Val - r2Val;
-      aluFormula = `${r1Val} - ${r2Val} (Imm) = ${computedResult}`;
-      break;
-    case 'LOAD':
-      computedResult = 128;
-      aluFormula = `Mem[Base + 0] → Read: ${computedResult}`;
-      break;
-    case 'STORE':
-      computedResult = r2Val;
-      aluFormula = `Mem[Base + 0] ← Write: ${r2Val}`;
-      break;
-    case 'BEQ':
-      computedResult = r1Val === r2Val ? 1 : 0;
-      aluFormula = `${r1Val} == ${r2Val} → Branch ${computedResult ? 'TAKEN' : 'NOT TAKEN'}`;
-      break;
-    case 'BNE':
-      computedResult = r1Val !== r2Val ? 1 : 0;
-      aluFormula = `${r1Val} != ${r2Val} → Branch ${computedResult ? 'TAKEN' : 'NOT TAKEN'}`;
-      break;
-  }
-
-  const rs1Binary = '00001';
-  const rs2Binary = '00010';
-  const rdBinary = '00011';
-  const opcode = currentDef.opcode;
-  const funct3 = currentDef.funct3;
-  const funct7 = currentDef.funct7 || '0000000';
-
-  let machineCode32 = '';
-  let imm12Str = '';
-  let imm7Str = '';
-  let imm5Str = '';
-
-  if (currentDef.format === 'I') {
-    const rawImm = selectedInst === 'SUBI' ? -r2Val : r2Val;
-    imm12Str = ((rawImm >>> 0) & 0xFFF).toString(2).padStart(12, '0');
-    machineCode32 = `${imm12Str}${rs1Binary}${funct3}${rdBinary}${opcode}`;
-  } else if (currentDef.format === 'S') {
-    const imm12 = ((r2Val >>> 0) & 0xFFF).toString(2).padStart(12, '0');
-    imm7Str = imm12.slice(0, 7);
-    imm5Str = imm12.slice(7);
-    machineCode32 = `${imm7Str}${rs2Binary}${rs1Binary}${funct3}${imm5Str}${opcode}`;
-  } else if (currentDef.format === 'B') {
-    const imm12 = ((8 >>> 0) & 0xFFF).toString(2).padStart(12, '0');
-    imm7Str = imm12.slice(0, 7);
-    imm5Str = imm12.slice(7);
-    machineCode32 = `${imm7Str}${rs2Binary}${rs1Binary}${funct3}${imm5Str}${opcode}`;
-  } else {
-    machineCode32 = `${funct7}${rs2Binary}${rs1Binary}${funct3}${rdBinary}${opcode}`;
-  }
-  const hexCode = '0x' + (parseInt(machineCode32, 2) >>> 0).toString(16).toUpperCase().padStart(8, '0');
-
-  const singleStages = [
-    {
-      name: 'FETCH',
-      subtitle: 'Instruction Fetch (IF)',
-      action: `Read instruction at PC (0x00400004) from Memory into Instruction Register (IR).`,
-      bus: 'PC (0x00400004) ──► Memory Bus ──► IR Latch',
-      microOp: ['MAR ← PC', 'IR ← MEM[MAR]', 'PC ← PC + 4']
-    },
-    {
-      name: 'DECODE',
-      subtitle: 'Instruction Decode (ID)',
-      action: `Control Unit decodes opcode '${opcode}' and signals ALU control for ${selectedInst}.`,
-      bus: `IR [31:0] ──► Control Unit Decoder ──► ALU Control (${selectedInst})`,
-      microOp: ['Opcode Decoded: ' + selectedInst, 'RegWrite = 1', 'ALUSrc = 0']
-    },
-    {
-      name: 'REG READ',
-      subtitle: 'Operand Latch (RR)',
-      action: `Dual-port Register File reads R1 (${r1Val}) and R2 (${r2Val}) onto internal Datapath A & B buses.`,
-      bus: `RegFile[R1] ──► Bus A (${r1Val}) | RegFile[R2] ──► Bus B (${r2Val})`,
-      microOp: [`A_Latch ← R1 (${r1Val})`, `B_Latch ← R2 (${r2Val})`]
-    },
-    {
-      name: 'EXECUTE',
-      subtitle: 'ALU Execution (EX)',
-      action: `32-Bit Arithmetic Logic Unit performs: ${aluFormula}.`,
-      bus: `ALU (Bus A, Bus B) ──► ALU_Out Latch (${computedResult})`,
-      microOp: [`ALU_Out ← ${aluFormula}`, `Flags: Z=${computedResult === 0 ? 1 : 0}, N=${computedResult < 0 ? 1 : 0}`]
-    },
-    {
-      name: 'WRITE BACK',
-      subtitle: 'Register Write Back (WB)',
-      action: selectedInst === 'STORE'
-        ? `Memory write completed: address written with value ${r2Val}.`
-        : `Result ${computedResult} written back to destination register ${currentDef.defaultDest}.`,
-      bus: `ALU_Out (${computedResult}) ──► RegFile Write Port ──► ${currentDef.defaultDest}`,
-      microOp: [`${currentDef.defaultDest} ← ${computedResult}`, 'Instruction Retired']
-    }
-  ];
-
-  // Program Runner Step handler
-  const handleProgramStep = () => {
-    if (programPc >= currentInstructions.length) return;
-    audio.playStep();
-    const inst = currentInstructions[programPc];
-    setCycleCount((prev) => prev + 1);
-
-    const res = inst.execute(registers, memory);
-    setRegisters(res.regs);
-    setMemory(res.mem);
-    if (res.modifiedReg !== undefined) {
-      setLastModifiedReg(res.modifiedReg);
-    }
-    setProgramPc(res.nextPc);
-    if (res.nextPc >= currentInstructions.length) {
-      audio.playAluChime();
-    }
-  };
+  const walkthrough = describeInstruction(selectedInst, r1Val, r2Val);
+  const encoded = encodeInstruction(selectedInst, r2Val);
+  const singleStages = walkthrough.stages;
 
   const handleProgramReset = () => {
     audio.playClick();
-    setIsProgramRunning(false);
-    if (activeProgramId === 'CUSTOM') {
-      setRegisters([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
-      setMemory({ '0x1000': 0, '0x1004': 0, '0x1008': 0, '0x100C': 0 });
-    } else {
-      const prog = PROGRAM_PRESETS[activeProgramId];
-      setRegisters([...prog.initialRegs]);
-      setMemory({ ...prog.initialMem });
-    }
-    setProgramPc(0);
-    setCycleCount(0);
-    setLastModifiedReg(null);
+    resetMachine(PROGRAM_PRESETS[activeProgramId]?.memory);
   };
 
   const handleAssembleCustom = () => {
-    audio.playClick();
-    const parsed = parseCustomAssembly(customSource);
-    if (parsed.error) {
-      setCustomError(parsed.error);
-      setCustomInstructions([]);
-      audio.playCacheMiss();
-    } else {
-      setCustomError(null);
-      setCustomInstructions(parsed.instructions);
-      setProgramPc(0);
-      setCycleCount(0);
-      setLastModifiedReg(null);
-      audio.playAluChime();
-    }
+    if (loadCustom(customSource)) audio.playAluChime();
+    else audio.playCacheMiss();
   };
 
   return (
     <div
+      role="dialog"
+      aria-label="Assembly lab"
       style={{
         position: 'fixed',
         inset: 0,
@@ -856,6 +322,8 @@ export const InteractiveSimulatorModal: React.FC<InteractiveSimulatorModalProps>
           </div>
 
           <button
+            data-autofocus
+            aria-label="Close"
             onClick={() => {
               audio.playClick();
               onClose();
@@ -906,7 +374,7 @@ export const InteractiveSimulatorModal: React.FC<InteractiveSimulatorModalProps>
             }}
           >
             <Layers size={14} />
-            <span>MODE 1: SINGLE INSTRUCTION & 32-BIT MACHINE CODE ENCODER</span>
+            <span>MODE 1: SINGLE INSTRUCTION<span className="wide-only"> & 32-BIT MACHINE CODE ENCODER</span></span>
           </button>
 
           <button
@@ -933,7 +401,7 @@ export const InteractiveSimulatorModal: React.FC<InteractiveSimulatorModalProps>
             }}
           >
             <Code size={14} />
-            <span>MODE 2: MULTI-INSTRUCTION PROGRAM RUNNER & CUSTOM COMPILER</span>
+            <span>MODE 2: PROGRAM RUNNER<span className="wide-only"> & CUSTOM ASSEMBLER</span></span>
           </button>
         </div>
 
@@ -944,7 +412,7 @@ export const InteractiveSimulatorModal: React.FC<InteractiveSimulatorModalProps>
             <div
               style={{
                 display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))',
                 gap: '16px'
               }}
             >
@@ -1029,73 +497,23 @@ export const InteractiveSimulatorModal: React.FC<InteractiveSimulatorModalProps>
                     letterSpacing: '0.1em'
                   }}
                 >
-                  CUSTOM OPERAND VALUES (32-BIT REGISTERS)
+                  OPERAND VALUES FOR {walkthrough.assembly}
                 </div>
 
                 <div style={{ display: 'flex', gap: '12px' }}>
-                  <div style={{ flex: 1 }}>
-                    <label
-                      style={{
-                        display: 'block',
-                        fontFamily: "'JetBrains Mono', monospace",
-                        fontSize: '10px',
-                        color: '#6e7681',
-                        marginBottom: '4px'
-                      }}
-                    >
-                      R1 (Source 1)
-                    </label>
-                    <input
-                      type="number"
-                      value={r1Val}
-                      onChange={(e) => {
-                        setR1Val(Number(e.target.value));
+                  {([0, 1] as const).map((operand) => (
+                    <OperandInput
+                      key={operand}
+                      label={currentDef.labels[operand]}
+                      value={operand === 0 ? r1Val : r2Val}
+                      range={operandRange(selectedInst, operand)}
+                      onChange={(value) => {
+                        (operand === 0 ? setR1Val : setR2Val)(value);
+                        setIsAutoPlaying(false);
                         setStageIndex(0);
                       }}
-                      style={{
-                        width: '100%',
-                        padding: '8px 10px',
-                        background: '#090a0d',
-                        border: '1px solid rgba(255, 255, 255, 0.12)',
-                        color: '#ffffff',
-                        fontFamily: "'JetBrains Mono', monospace",
-                        fontSize: '13px',
-                        borderRadius: '2px'
-                      }}
                     />
-                  </div>
-
-                  <div style={{ flex: 1 }}>
-                    <label
-                      style={{
-                        display: 'block',
-                        fontFamily: "'JetBrains Mono', monospace",
-                        fontSize: '10px',
-                        color: '#6e7681',
-                        marginBottom: '4px'
-                      }}
-                    >
-                      R2 (Source 2 / Data)
-                    </label>
-                    <input
-                      type="number"
-                      value={r2Val}
-                      onChange={(e) => {
-                        setR2Val(Number(e.target.value));
-                        setStageIndex(0);
-                      }}
-                      style={{
-                        width: '100%',
-                        padding: '8px 10px',
-                        background: '#090a0d',
-                        border: '1px solid rgba(255, 255, 255, 0.12)',
-                        color: '#ffffff',
-                        fontFamily: "'JetBrains Mono', monospace",
-                        fontSize: '13px',
-                        borderRadius: '2px'
-                      }}
-                    />
-                  </div>
+                  ))}
                 </div>
 
                 <div
@@ -1110,8 +528,8 @@ export const InteractiveSimulatorModal: React.FC<InteractiveSimulatorModalProps>
                     fontSize: '11px'
                   }}
                 >
-                  <span style={{ color: '#8b949e' }}>Target Latch:</span>
-                  <span style={{ color: '#ff6a00', fontWeight: 600 }}>{currentDef.defaultDest}</span>
+                  <span style={{ color: '#8b949e' }}>Destination:</span>
+                  <span style={{ color: '#ff6a00', fontWeight: 600 }}>{walkthrough.destination}</span>
                 </div>
               </div>
             </div>
@@ -1154,174 +572,32 @@ export const InteractiveSimulatorModal: React.FC<InteractiveSimulatorModalProps>
                     borderRadius: '2px'
                   }}
                 >
-                  {hexCode}
+                  {encoded.hex}
                 </div>
               </div>
 
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns:
-                    currentDef.format === 'I'
-                      ? 'minmax(0, 1.8fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.2fr)'
-                      : 'repeat(6, minmax(0, 1fr))',
-                  gap: '6px',
-                  textAlign: 'center',
-                  fontFamily: "'JetBrains Mono', monospace",
-                  fontSize: '11px'
-                }}
-              >
-                {currentDef.format === 'I' ? (
-                  <>
-                    <div style={{ background: '#1c1f26', padding: '6px 4px', borderRadius: '2px', minWidth: 0, overflow: 'hidden' }}>
-                      <div style={{ color: '#8b949e', fontSize: '9px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        imm[11:0] [31:20]
+              <div style={{ overflowX: 'auto' }}>
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: encoded.fields.map((f) => `minmax(0, ${Math.max(5, f.bits.length)}fr)`).join(' '),
+                    gap: '6px',
+                    minWidth: '600px',
+                    textAlign: 'center',
+                    fontFamily: "'JetBrains Mono', monospace"
+                  }}
+                >
+                  {encoded.fields.map((field) => (
+                    <div key={field.label} style={{ background: '#1c1f26', padding: '6px 2px', borderRadius: '2px', minWidth: 0 }}>
+                      <div style={{ color: '#8b949e', fontSize: '11px', whiteSpace: 'nowrap' }}>
+                        {field.label.split(' [')[0]}
+                        <br />
+                        [{field.label.split(' [')[1]}
                       </div>
-                      <div style={{ color: '#fbbf24', fontWeight: 600, fontSize: '10px', wordBreak: 'break-all' }}>{imm12Str}</div>
+                      <div style={{ color: FIELD_COLORS[field.kind], fontWeight: 600, fontSize: '12px' }}>{field.bits}</div>
                     </div>
-                    <div style={{ background: '#1c1f26', padding: '6px 4px', borderRadius: '2px', minWidth: 0, overflow: 'hidden' }}>
-                      <div style={{ color: '#8b949e', fontSize: '9px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        rs1 [19:15]
-                      </div>
-                      <div style={{ color: '#38bdf8', fontWeight: 600 }}>{rs1Binary}</div>
-                    </div>
-                    <div style={{ background: '#1c1f26', padding: '6px 4px', borderRadius: '2px', minWidth: 0, overflow: 'hidden' }}>
-                      <div style={{ color: '#8b949e', fontSize: '9px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        funct3 [14:12]
-                      </div>
-                      <div style={{ color: '#e5a93c', fontWeight: 600 }}>{funct3}</div>
-                    </div>
-                    <div style={{ background: '#1c1f26', padding: '6px 4px', borderRadius: '2px', minWidth: 0, overflow: 'hidden' }}>
-                      <div style={{ color: '#8b949e', fontSize: '9px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        rd [11:7]
-                      </div>
-                      <div style={{ color: '#ff6a00', fontWeight: 600 }}>{rdBinary}</div>
-                    </div>
-                    <div style={{ background: '#1c1f26', padding: '6px 4px', borderRadius: '2px', minWidth: 0, overflow: 'hidden' }}>
-                      <div style={{ color: '#8b949e', fontSize: '9px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        opcode [6:0]
-                      </div>
-                      <div style={{ color: '#ef4444', fontWeight: 600 }}>{opcode}</div>
-                    </div>
-                  </>
-                ) : currentDef.format === 'S' ? (
-                  <>
-                    <div style={{ background: '#1c1f26', padding: '6px 4px', borderRadius: '2px', minWidth: 0, overflow: 'hidden' }}>
-                      <div style={{ color: '#8b949e', fontSize: '9px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        imm[11:5] [31:25]
-                      </div>
-                      <div style={{ color: '#fbbf24', fontWeight: 600 }}>{imm7Str}</div>
-                    </div>
-                    <div style={{ background: '#1c1f26', padding: '6px 4px', borderRadius: '2px', minWidth: 0, overflow: 'hidden' }}>
-                      <div style={{ color: '#8b949e', fontSize: '9px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        rs2 [24:20]
-                      </div>
-                      <div style={{ color: '#38bdf8', fontWeight: 600 }}>{rs2Binary}</div>
-                    </div>
-                    <div style={{ background: '#1c1f26', padding: '6px 4px', borderRadius: '2px', minWidth: 0, overflow: 'hidden' }}>
-                      <div style={{ color: '#8b949e', fontSize: '9px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        rs1 [19:15]
-                      </div>
-                      <div style={{ color: '#38bdf8', fontWeight: 600 }}>{rs1Binary}</div>
-                    </div>
-                    <div style={{ background: '#1c1f26', padding: '6px 4px', borderRadius: '2px', minWidth: 0, overflow: 'hidden' }}>
-                      <div style={{ color: '#8b949e', fontSize: '9px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        funct3 [14:12]
-                      </div>
-                      <div style={{ color: '#e5a93c', fontWeight: 600 }}>{funct3}</div>
-                    </div>
-                    <div style={{ background: '#1c1f26', padding: '6px 4px', borderRadius: '2px', minWidth: 0, overflow: 'hidden' }}>
-                      <div style={{ color: '#8b949e', fontSize: '9px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        imm[4:0] [11:7]
-                      </div>
-                      <div style={{ color: '#fbbf24', fontWeight: 600 }}>{imm5Str}</div>
-                    </div>
-                    <div style={{ background: '#1c1f26', padding: '6px 4px', borderRadius: '2px', minWidth: 0, overflow: 'hidden' }}>
-                      <div style={{ color: '#8b949e', fontSize: '9px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        opcode [6:0]
-                      </div>
-                      <div style={{ color: '#ef4444', fontWeight: 600 }}>{opcode}</div>
-                    </div>
-                  </>
-                ) : currentDef.format === 'B' ? (
-                  <>
-                    <div style={{ background: '#1c1f26', padding: '6px 4px', borderRadius: '2px', minWidth: 0, overflow: 'hidden' }}>
-                      <div style={{ color: '#8b949e', fontSize: '9px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        imm[12|10:5] [31:25]
-                      </div>
-                      <div style={{ color: '#fbbf24', fontWeight: 600 }}>{imm7Str}</div>
-                    </div>
-                    <div style={{ background: '#1c1f26', padding: '6px 4px', borderRadius: '2px', minWidth: 0, overflow: 'hidden' }}>
-                      <div style={{ color: '#8b949e', fontSize: '9px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        rs2 [24:20]
-                      </div>
-                      <div style={{ color: '#38bdf8', fontWeight: 600 }}>{rs2Binary}</div>
-                    </div>
-                    <div style={{ background: '#1c1f26', padding: '6px 4px', borderRadius: '2px', minWidth: 0, overflow: 'hidden' }}>
-                      <div style={{ color: '#8b949e', fontSize: '9px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        rs1 [19:15]
-                      </div>
-                      <div style={{ color: '#38bdf8', fontWeight: 600 }}>{rs1Binary}</div>
-                    </div>
-                    <div style={{ background: '#1c1f26', padding: '6px 4px', borderRadius: '2px', minWidth: 0, overflow: 'hidden' }}>
-                      <div style={{ color: '#8b949e', fontSize: '9px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        funct3 [14:12]
-                      </div>
-                      <div style={{ color: '#e5a93c', fontWeight: 600 }}>{funct3}</div>
-                    </div>
-                    <div style={{ background: '#1c1f26', padding: '6px 4px', borderRadius: '2px', minWidth: 0, overflow: 'hidden' }}>
-                      <div style={{ color: '#8b949e', fontSize: '9px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        imm[4:1|11] [11:7]
-                      </div>
-                      <div style={{ color: '#fbbf24', fontWeight: 600 }}>{imm5Str}</div>
-                    </div>
-                    <div style={{ background: '#1c1f26', padding: '6px 4px', borderRadius: '2px', minWidth: 0, overflow: 'hidden' }}>
-                      <div style={{ color: '#8b949e', fontSize: '9px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        opcode [6:0]
-                      </div>
-                      <div style={{ color: '#ef4444', fontWeight: 600 }}>{opcode}</div>
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <div style={{ background: '#1c1f26', padding: '6px 4px', borderRadius: '2px', minWidth: 0, overflow: 'hidden' }}>
-                      <div style={{ color: '#8b949e', fontSize: '9px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        funct7 [31:25]
-                      </div>
-                      <div style={{ color: '#f2f4f7', fontWeight: 600 }}>{funct7}</div>
-                    </div>
-                    <div style={{ background: '#1c1f26', padding: '6px 4px', borderRadius: '2px', minWidth: 0, overflow: 'hidden' }}>
-                      <div style={{ color: '#8b949e', fontSize: '9px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        rs2 [24:20]
-                      </div>
-                      <div style={{ color: '#38bdf8', fontWeight: 600 }}>{rs2Binary}</div>
-                    </div>
-                    <div style={{ background: '#1c1f26', padding: '6px 4px', borderRadius: '2px', minWidth: 0, overflow: 'hidden' }}>
-                      <div style={{ color: '#8b949e', fontSize: '9px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        rs1 [19:15]
-                      </div>
-                      <div style={{ color: '#38bdf8', fontWeight: 600 }}>{rs1Binary}</div>
-                    </div>
-                    <div style={{ background: '#1c1f26', padding: '6px 4px', borderRadius: '2px', minWidth: 0, overflow: 'hidden' }}>
-                      <div style={{ color: '#8b949e', fontSize: '9px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        funct3 [14:12]
-                      </div>
-                      <div style={{ color: '#e5a93c', fontWeight: 600 }}>{funct3}</div>
-                    </div>
-                    <div style={{ background: '#1c1f26', padding: '6px 4px', borderRadius: '2px', minWidth: 0, overflow: 'hidden' }}>
-                      <div style={{ color: '#8b949e', fontSize: '9px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        rd [11:7]
-                      </div>
-                      <div style={{ color: '#ff6a00', fontWeight: 600 }}>{rdBinary}</div>
-                    </div>
-                    <div style={{ background: '#1c1f26', padding: '6px 4px', borderRadius: '2px', minWidth: 0, overflow: 'hidden' }}>
-                      <div style={{ color: '#8b949e', fontSize: '9px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        opcode [6:0]
-                      </div>
-                      <div style={{ color: '#ef4444', fontWeight: 600 }}>{opcode}</div>
-                    </div>
-                  </>
-                )}
+                  ))}
+                </div>
               </div>
 
               {/* View 3: Decoding Explanation */}
@@ -1343,7 +619,7 @@ export const InteractiveSimulatorModal: React.FC<InteractiveSimulatorModalProps>
                     justifyContent: 'space-between',
                     alignItems: 'center',
                     fontFamily: "'JetBrains Mono', monospace",
-                    fontSize: '9px',
+                    fontSize: '10px',
                     fontWeight: 700,
                     color: '#38bdf8',
                     letterSpacing: '0.08em',
@@ -1360,22 +636,22 @@ export const InteractiveSimulatorModal: React.FC<InteractiveSimulatorModalProps>
                     gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
                     gap: '8px',
                     fontFamily: "'JetBrains Mono', monospace",
-                    fontSize: '10px',
+                    fontSize: '11px',
                     color: '#d0d7de',
                     marginTop: '2px'
                   }}
                 >
                   <div>
-                    <strong style={{ color: '#ef4444' }}>OPCODE [{opcode}]:</strong> Decoded by Control Unit as {currentDef.format}-Type instruction. Asserts ALU main control lines and datapath multiplexers.
+                    <strong style={{ color: '#ef4444' }}>OPCODE [{currentDef.opcode}]:</strong> {currentDef.format}-type instruction.
                   </div>
                   <div>
-                    <strong style={{ color: '#e5a93c' }}>FUNCT3 [{funct3}] & FUNCT7:</strong> Configures ALU arithmetic core operation for <strong style={{ color: '#ff6a00' }}>{selectedInst}</strong>.
+                    <strong style={{ color: '#e5a93c' }}>FUNCT3 [{currentDef.funct3}]{currentDef.funct7 && ` / FUNCT7 [${currentDef.funct7}]`}:</strong> Selects {selectedInst === 'SUBI' ? 'ADDI (SUBI negates the immediate)' : selectedInst}.
                   </div>
                   <div>
-                    <strong style={{ color: '#38bdf8' }}>OPERAND PORTS:</strong> Reads rs1 = <strong style={{ color: '#ffffff' }}>{r1Val}</strong>{currentDef.format === 'I' ? ` + Imm = ${r2Val}` : ` & rs2 = ${r2Val}`}.
+                    <strong style={{ color: '#38bdf8' }}>CONTROL SIGNALS:</strong> {walkthrough.stages[1].bus}
                   </div>
                   <div>
-                    <strong style={{ color: '#4ade80' }}>WRITE TARGET [{currentDef.defaultDest}]:</strong> RegWrite asserted upon cycle completion. Target result = <strong style={{ color: '#4ade80' }}>{computedResult}</strong>.
+                    <strong style={{ color: '#4ade80' }}>WRITES {walkthrough.destination}:</strong> {walkthrough.result}
                   </div>
                 </div>
 
@@ -1385,8 +661,8 @@ export const InteractiveSimulatorModal: React.FC<InteractiveSimulatorModalProps>
                     borderTop: '1px solid rgba(255, 255, 255, 0.06)',
                     paddingTop: '4px',
                     fontFamily: "'JetBrains Mono', monospace",
-                    fontSize: '9px',
-                    color: '#6e7681'
+                    fontSize: '10px',
+                    color: '#8b949e'
                   }}
                 >
                   * Architecture Scope: Implements pedagogical RV32I integer subset. Registers are modeled as 32-bit registers with R0/x0 hardwired to zero.
@@ -1406,7 +682,7 @@ export const InteractiveSimulatorModal: React.FC<InteractiveSimulatorModalProps>
                 gap: '14px'
               }}
             >
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '6px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: '6px' }}>
                 {singleStages.map((st, idx) => {
                   const isActive = stageIndex === idx;
                   const isPassed = stageIndex > idx;
@@ -1441,7 +717,7 @@ export const InteractiveSimulatorModal: React.FC<InteractiveSimulatorModalProps>
                       }}
                     >
                       <div>{st.name}</div>
-                      <div style={{ fontSize: '9px', opacity: 0.8 }}>STAGE 0{idx + 1}</div>
+                      <div style={{ fontSize: '10px', opacity: 0.8 }}>STAGE 0{idx + 1}</div>
                     </button>
                   );
                 })}
@@ -1538,6 +814,7 @@ export const InteractiveSimulatorModal: React.FC<InteractiveSimulatorModalProps>
                   <button
                     onClick={() => {
                       audio.playStep();
+                      setIsAutoPlaying(false);
                       const nextIdx = (stageIndex + 1) % 5;
                       setStageIndex(nextIdx);
                       if (nextIdx === 3) audio.playAluChime();
@@ -1558,6 +835,7 @@ export const InteractiveSimulatorModal: React.FC<InteractiveSimulatorModalProps>
                     className="btn-secondary"
                     style={{ padding: '8px 12px', fontSize: '11px' }}
                     title="Reset Stage to 1"
+                    aria-label="Reset stage"
                   >
                     <RotateCcw size={12} />
                   </button>
@@ -1570,7 +848,7 @@ export const InteractiveSimulatorModal: React.FC<InteractiveSimulatorModalProps>
                     color: '#8b949e'
                   }}
                 >
-                  RESULT LATCH: <span style={{ color: '#ffffff', fontWeight: 600 }}>{stageIndex === 4 ? computedResult : '(PENDING)'}</span>
+                  RESULT: <span style={{ color: '#ffffff', fontWeight: 600 }}>{stageIndex === 4 ? walkthrough.result : '(PENDING)'}</span>
                 </div>
               </div>
             </div>
@@ -1592,16 +870,14 @@ export const InteractiveSimulatorModal: React.FC<InteractiveSimulatorModalProps>
                 border: '1px solid rgba(255, 255, 255, 0.06)'
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, maxWidth: '100%' }}>
                 <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '11px', color: '#ff6a00' }}>
                   ROUTINE:
                 </span>
                 <select
                   value={activeProgramId}
-                  onChange={(e) => {
-                    audio.playClick();
-                    setActiveProgramId(e.target.value);
-                  }}
+                  aria-label="Routine"
+                  onChange={(e) => selectProgram(e.target.value)}
                   style={{
                     background: '#090a0d',
                     border: '1px solid rgba(255, 255, 255, 0.15)',
@@ -1609,7 +885,9 @@ export const InteractiveSimulatorModal: React.FC<InteractiveSimulatorModalProps>
                     padding: '6px 12px',
                     borderRadius: '2px',
                     fontFamily: "'JetBrains Mono', monospace",
-                    fontSize: '12px'
+                    fontSize: '12px',
+                    minWidth: 0,
+                    flexShrink: 1
                   }}
                 >
                   {Object.values(PROGRAM_PRESETS).map((p) => (
@@ -1617,21 +895,22 @@ export const InteractiveSimulatorModal: React.FC<InteractiveSimulatorModalProps>
                       {p.name}
                     </option>
                   ))}
-                  <option value="CUSTOM">★ Custom Code (Live Assembly Compiler)</option>
+                  <option value="CUSTOM">★ Custom Code (Assembly Editor)</option>
                 </select>
               </div>
 
               {/* Controls */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
                 <button
                   onClick={() => {
                     audio.playClick();
-                    if (!isProgramRunning && programPc >= currentInstructions.length) {
+                    if (!isProgramRunning && (isProgramDone || runtimeError)) {
                       handleProgramReset();
                     }
                     setIsProgramRunning(!isProgramRunning);
                   }}
                   className="btn-primary"
+                  disabled={program.length === 0}
                   style={{ padding: '8px 16px', fontSize: '11px' }}
                 >
                   {isProgramRunning ? <Pause size={12} /> : <Play size={12} />}
@@ -1639,7 +918,11 @@ export const InteractiveSimulatorModal: React.FC<InteractiveSimulatorModalProps>
                 </button>
 
                 <button
-                  onClick={handleProgramStep}
+                  onClick={() => {
+                    setIsProgramRunning(false);
+                    stepMachine();
+                  }}
+                  disabled={isProgramDone || !!runtimeError}
                   className="btn-secondary"
                   style={{ padding: '8px 14px', fontSize: '11px' }}
                   title="Execute Current Instruction & Advance PC"
@@ -1653,6 +936,7 @@ export const InteractiveSimulatorModal: React.FC<InteractiveSimulatorModalProps>
                   className="btn-secondary"
                   style={{ padding: '8px 12px', fontSize: '11px' }}
                   title="Reset Program to Start"
+                  aria-label="Reset program"
                 >
                   <RotateCcw size={12} />
                 </button>
@@ -1668,10 +952,10 @@ export const InteractiveSimulatorModal: React.FC<InteractiveSimulatorModalProps>
                   }}
                 >
                   <span style={{ color: '#8b949e' }}>
-                    PC: <strong style={{ color: '#ff6a00' }}>0x{(0x00400000 + programPc * 4).toString(16).toUpperCase()}</strong>
+                    PC: <strong style={{ color: '#ff6a00' }}>0x{(TEXT_BASE + machine.pc * 4).toString(16).toUpperCase().padStart(8, '0')}</strong>
                   </span>
                   <span style={{ color: '#8b949e' }}>
-                    CYCLES: <strong style={{ color: '#38bdf8' }}>{cycleCount}</strong>
+                    EXECUTED: <strong style={{ color: '#38bdf8' }}>{retired}</strong>
                   </span>
                 </div>
               </div>
@@ -1706,7 +990,9 @@ export const InteractiveSimulatorModal: React.FC<InteractiveSimulatorModalProps>
                 <textarea
                   value={customSource}
                   onChange={(e) => setCustomSource(e.target.value)}
-                  rows={5}
+                  rows={7}
+                  spellCheck={false}
+                  aria-label="Assembly source"
                   placeholder="Enter assembly instructions..."
                   style={{
                     width: '100%',
@@ -1721,6 +1007,10 @@ export const InteractiveSimulatorModal: React.FC<InteractiveSimulatorModalProps>
                     resize: 'vertical'
                   }}
                 />
+
+                <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '11px', color: '#8b949e', lineHeight: 1.6 }}>
+                  Registers R0–R15. Memory: LOAD R1, 0x1000 or LOAD R1, 4(R2). Branch to a label (LOOP:) or an instruction number. Comments start with #.
+                </div>
 
                 {customError ? (
                   <div
@@ -1740,6 +1030,10 @@ export const InteractiveSimulatorModal: React.FC<InteractiveSimulatorModalProps>
                     <AlertCircle size={14} />
                     <span>{customError}</span>
                   </div>
+                ) : customSource !== assembledSource ? (
+                  <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '11px', color: '#fbbf24' }}>
+                    Source changed. Assemble it to load the new version.
+                  </div>
                 ) : (
                   <div
                     style={{
@@ -1752,7 +1046,7 @@ export const InteractiveSimulatorModal: React.FC<InteractiveSimulatorModalProps>
                     }}
                   >
                     <CheckCircle2 size={13} />
-                    <span>{customInstructions.length} instructions assembled successfully. Ready to execute!</span>
+                    <span>{program.length} instructions assembled. Ready to run.</span>
                   </div>
                 )}
               </div>
@@ -1762,7 +1056,7 @@ export const InteractiveSimulatorModal: React.FC<InteractiveSimulatorModalProps>
             <div
               style={{
                 display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 320px), 1fr))',
                 gap: '16px'
               }}
             >
@@ -1784,7 +1078,7 @@ export const InteractiveSimulatorModal: React.FC<InteractiveSimulatorModalProps>
                     display: 'flex',
                     justifyContent: 'space-between',
                     fontFamily: "'JetBrains Mono', monospace",
-                    fontSize: '10px',
+                    fontSize: '11px',
                     color: '#8b949e',
                     borderBottom: '1px solid rgba(255, 255, 255, 0.06)',
                     paddingBottom: '8px'
@@ -1794,9 +1088,9 @@ export const InteractiveSimulatorModal: React.FC<InteractiveSimulatorModalProps>
                   <span>OPERATION & COMMENT</span>
                 </div>
 
-                {currentInstructions.map((inst, idx) => {
-                  const isCurrent = programPc === idx;
-                  const isPast = programPc > idx;
+                {program.map((inst, idx) => {
+                  const isCurrent = machine.pc === idx;
+                  const isPast = machine.pc > idx;
 
                   return (
                     <div
@@ -1821,16 +1115,16 @@ export const InteractiveSimulatorModal: React.FC<InteractiveSimulatorModalProps>
                         gap: '10px'
                       }}
                     >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, overflow: 'hidden' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexShrink: 0, maxWidth: '75%', overflow: 'hidden' }}>
                         <span
                           style={{
-                            color: isCurrent ? '#ff6a00' : '#57606a',
+                            color: isCurrent ? '#ff6a00' : '#8b949e',
                             fontSize: '11px',
                             minWidth: '24px',
                             flexShrink: 0
                           }}
                         >
-                          {isCurrent ? '►' : `0${idx}`}
+                          {String(idx).padStart(2, '0')}
                         </span>
                         <span
                           style={{
@@ -1846,9 +1140,9 @@ export const InteractiveSimulatorModal: React.FC<InteractiveSimulatorModalProps>
                       </div>
                       <span
                         style={{
-                          color: isCurrent ? '#ff6a00' : '#6e7681',
+                          color: isCurrent ? '#ff6a00' : '#8b949e',
                           fontSize: '11px',
-                          flexShrink: 0,
+                          minWidth: 0,
                           textAlign: 'right'
                         }}
                       >
@@ -1858,8 +1152,24 @@ export const InteractiveSimulatorModal: React.FC<InteractiveSimulatorModalProps>
                   );
                 })}
 
+                {runtimeError && (
+                  <div
+                    role="alert"
+                    style={{
+                      padding: '10px',
+                      background: 'rgba(239, 68, 68, 0.1)',
+                      border: '1px solid rgba(239, 68, 68, 0.3)',
+                      color: '#f87171',
+                      fontFamily: "'JetBrains Mono', monospace",
+                      fontSize: '11px'
+                    }}
+                  >
+                    Program stopped. {runtimeError}
+                  </div>
+                )}
+
                 {/* Routine completed banner */}
-                {programPc >= currentInstructions.length && currentInstructions.length > 0 && (
+                {machine.pc >= program.length && program.length > 0 && (
                   <div
                     style={{
                       marginTop: '12px',
@@ -1900,8 +1210,8 @@ export const InteractiveSimulatorModal: React.FC<InteractiveSimulatorModalProps>
                       color: '#ff6a00'
                     }}
                   >
-                    <span>16-REGISTER BANK (x0 - x15)</span>
-                    <span style={{ fontSize: '9px', color: '#8b949e' }}>x0 = HARDWIRED 0</span>
+                    <span>16-REGISTER BANK (R0 – R15)</span>
+                    <span style={{ fontSize: '10px', color: '#8b949e' }}>R0 = HARDWIRED 0</span>
                   </div>
 
                   <div
@@ -1911,7 +1221,7 @@ export const InteractiveSimulatorModal: React.FC<InteractiveSimulatorModalProps>
                       gap: '6px'
                     }}
                   >
-                    {registers.map((val, rIdx) => {
+                    {machine.regs.map((val, rIdx) => {
                       const isModified = lastModifiedReg === rIdx;
                       return (
                         <div
@@ -1928,7 +1238,7 @@ export const InteractiveSimulatorModal: React.FC<InteractiveSimulatorModalProps>
                             transition: 'all 0.2s ease'
                           }}
                         >
-                          <div style={{ color: '#8b949e', fontSize: '9px' }}>x{rIdx}</div>
+                          <div style={{ color: '#8b949e', fontSize: '10px' }}>R{rIdx}</div>
                           <div style={{ color: isModified ? '#ff6a00' : '#ffffff', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis' }}>
                             {val}
                           </div>
@@ -1959,23 +1269,25 @@ export const InteractiveSimulatorModal: React.FC<InteractiveSimulatorModalProps>
                     }}
                   >
                     <Database size={13} />
-                    <span>DATA MEMORY SEGMENT (SRAM)</span>
+                    <span>DATA MEMORY</span>
                   </div>
 
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '6px' }}>
-                    {Object.entries(memory).map(([addr, val]) => (
+                    {Object.entries(machine.mem).map(([addr, val]) => (
                       <div
                         key={addr}
                         style={{
                           padding: '6px 8px',
                           background: '#14171d',
-                          border: '1px solid rgba(255, 255, 255, 0.08)',
+                          border: `1px solid ${lastModifiedAddr === Number(addr) ? '#38bdf8' : 'rgba(255, 255, 255, 0.08)'}`,
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
                           borderRadius: '2px',
                           fontFamily: "'JetBrains Mono', monospace",
                           fontSize: '11px'
                         }}
                       >
-                        <div style={{ color: '#8b949e', fontSize: '9px' }}>{addr}</div>
+                        <div style={{ color: '#8b949e', fontSize: '10px' }}>{formatAddress(Number(addr))}</div>
                         <div style={{ color: '#38bdf8', fontWeight: 600 }}>{val}</div>
                       </div>
                     ))}

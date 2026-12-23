@@ -221,8 +221,8 @@ export const LaptopModel: React.FC<LaptopModelProps> = ({ scrollProgress }) => {
         laptopRootRef.current.rotation.y = -0.45 + (0.45 * ease);
         laptopRootRef.current.rotation.x = 0.05 - (0.05 * ease);
         laptopRootRef.current.position.y = 0;
-      } else if (scrollProgress < 0.55) {
-        // Entering laptop
+      } else {
+        // Fully rotated. No upper bound: a fast jump may skip intermediate frames
         laptopRootRef.current.rotation.y = 0;
         laptopRootRef.current.rotation.x = 0;
       }
@@ -250,7 +250,9 @@ export const LaptopModel: React.FC<LaptopModelProps> = ({ scrollProgress }) => {
         const t = (scrollProgress - 0.22) / (0.38 - 0.22);
         screenMaterialRef.current.emissiveIntensity = t * 1.4;
       } else {
-        screenMaterialRef.current.emissiveIntensity = 1.4;
+        // Dim behind the exploded model so it does not compete with it
+        const t = Math.min(1, (scrollProgress - 0.38) / 0.1);
+        screenMaterialRef.current.emissiveIntensity = 1.4 - t * 1.15;
       }
     }
 
@@ -258,7 +260,7 @@ export const LaptopModel: React.FC<LaptopModelProps> = ({ scrollProgress }) => {
     // Reveals the motherboard & CPU socket underneath
     if (chassisCoverRef.current) {
       if (scrollProgress < 0.40) {
-        chassisCoverRef.current.position.y = 0;
+        chassisCoverRef.current.position.set(0, 0, 0);
         chassisCoverRef.current.scale.set(1, 1, 1);
         (chassisCoverRef.current as any).visible = true;
       } else if (scrollProgress < 0.58) {
@@ -285,8 +287,8 @@ export const LaptopModel: React.FC<LaptopModelProps> = ({ scrollProgress }) => {
         <mesh castShadow receiveShadow position={[0, 0, 0]}>
           <boxGeometry args={[4.8, 0.16, 3.2]} />
           <meshStandardMaterial
-            color="#14171a"
-            metalness={0.88}
+            color="#2a2f37"
+            metalness={0.6}
             roughness={0.24}
           />
         </mesh>
@@ -296,7 +298,7 @@ export const LaptopModel: React.FC<LaptopModelProps> = ({ scrollProgress }) => {
           <boxGeometry args={[4.65, 0.02, 3.05]} />
           <meshStandardMaterial
             color="#0c0e10"
-            metalness={0.92}
+            metalness={0.6}
             roughness={0.2}
           />
         </mesh>
@@ -328,8 +330,8 @@ export const LaptopModel: React.FC<LaptopModelProps> = ({ scrollProgress }) => {
         <mesh castShadow receiveShadow position={[0, 0.005, 0]}>
           <boxGeometry args={[4.76, 0.03, 3.16]} />
           <meshStandardMaterial
-            color="#181b20"
-            metalness={0.85}
+            color="#2c323b"
+            metalness={0.6}
             roughness={0.28}
           />
         </mesh>
@@ -376,11 +378,6 @@ export const LaptopModel: React.FC<LaptopModelProps> = ({ scrollProgress }) => {
             roughness={0.2}
           />
         </mesh>
-        {/* Trackpad subtle border chamfer */}
-        <mesh position={[0, 0.021, 0.95]}>
-          <ringGeometry args={[0.82, 0.84, 4]} />
-          <meshBasicMaterial color="#282c34" />
-        </mesh>
       </group>
 
       {/* =================================================== */}
@@ -417,9 +414,9 @@ export const LaptopModel: React.FC<LaptopModelProps> = ({ scrollProgress }) => {
           <mesh castShadow receiveShadow position={[0, 0.04, -0.02]}>
             <boxGeometry args={[4.8, 0.07, 3.2]} />
             <meshStandardMaterial
-              color="#131518"
-              metalness={0.9}
-              roughness={0.22}
+              color="#2a2f37"
+              metalness={0.6}
+              roughness={0.4}
             />
           </mesh>
 
@@ -434,7 +431,8 @@ export const LaptopModel: React.FC<LaptopModelProps> = ({ scrollProgress }) => {
           </mesh>
 
           {/* Ultra-High Definition Screen Display Mesh */}
-          <mesh position={[0, -0.006, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+          {/* Faces down while the lid is shut, so it faces the viewer once open */}
+          <mesh position={[0, -0.006, 0]} rotation={[Math.PI / 2, 0, 0]}>
             <planeGeometry args={[4.5, 2.9]} />
             <meshStandardMaterial
               ref={screenMaterialRef}

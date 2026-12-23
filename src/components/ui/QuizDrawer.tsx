@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { X, HelpCircle, CheckCircle, XCircle, Award, ArrowRight, RotateCcw } from 'lucide-react';
 import { audio } from '../../utils/audio';
+import { useDialog } from '../../utils/useModal';
 
 interface QuizDrawerProps {
   isOpen: boolean;
@@ -83,6 +84,8 @@ export const QuizDrawer: React.FC<QuizDrawerProps> = ({ isOpen, onClose }) => {
   const [selectedAnswers, setSelectedAnswers] = useState<Record<number, number>>({});
   const [isSubmitted, setIsSubmitted] = useState<Record<number, boolean>>({});
 
+  useDialog(isOpen, onClose);
+
   if (!isOpen) return null;
 
   const currentQ = QUESTIONS[currentIdx];
@@ -129,13 +132,17 @@ export const QuizDrawer: React.FC<QuizDrawerProps> = ({ isOpen, onClose }) => {
 
   return (
     <div
+      role="dialog"
+      aria-label="Architecture quiz"
+      className="quiz-drawer"
       style={{
         position: 'fixed',
-        right: '40px',
-        bottom: '40px',
+        right: '24px',
+        bottom: '24px',
         width: '480px',
-        maxWidth: 'calc(100vw - 80px)',
-        zIndex: 60,
+        maxHeight: 'calc(100vh - 100px)',
+        overflowY: 'auto',
+        zIndex: 45,
         animation: 'fadeIn 0.3s ease-out'
       }}
     >
@@ -157,7 +164,7 @@ export const QuizDrawer: React.FC<QuizDrawerProps> = ({ isOpen, onClose }) => {
             <div
               style={{
                 fontFamily: "'JetBrains Mono', monospace",
-                fontSize: '10px',
+                fontSize: '11px',
                 letterSpacing: '0.12em',
                 color: '#ff6a00',
                 textTransform: 'uppercase'
@@ -194,6 +201,8 @@ export const QuizDrawer: React.FC<QuizDrawerProps> = ({ isOpen, onClose }) => {
             </span>
 
             <button
+              data-autofocus
+              aria-label="Close"
               onClick={() => {
                 audio.playClick();
                 onClose();
@@ -218,7 +227,7 @@ export const QuizDrawer: React.FC<QuizDrawerProps> = ({ isOpen, onClose }) => {
           <div
             style={{
               fontFamily: "'JetBrains Mono', monospace",
-              fontSize: '10px',
+              fontSize: '11px',
               color: '#8b949e',
               marginBottom: '6px'
             }}
@@ -316,7 +325,7 @@ export const QuizDrawer: React.FC<QuizDrawerProps> = ({ isOpen, onClose }) => {
             onClick={handlePrev}
             disabled={currentIdx === 0}
             className="btn-secondary"
-            style={{ padding: '6px 12px', fontSize: '10px', opacity: currentIdx === 0 ? 0.4 : 1 }}
+            style={{ padding: '6px 12px', fontSize: '11px', opacity: currentIdx === 0 ? 0.4 : 1 }}
           >
             PREVIOUS
           </button>
@@ -326,6 +335,7 @@ export const QuizDrawer: React.FC<QuizDrawerProps> = ({ isOpen, onClose }) => {
             className="btn-secondary"
             style={{ padding: '6px 8px' }}
             title="Reset Quiz"
+            aria-label="Reset quiz"
           >
             <RotateCcw size={12} />
           </button>
@@ -334,7 +344,7 @@ export const QuizDrawer: React.FC<QuizDrawerProps> = ({ isOpen, onClose }) => {
             onClick={handleNext}
             disabled={currentIdx === QUESTIONS.length - 1}
             className="btn-secondary"
-            style={{ padding: '6px 12px', fontSize: '10px', opacity: currentIdx === QUESTIONS.length - 1 ? 0.4 : 1 }}
+            style={{ padding: '6px 12px', fontSize: '11px', opacity: currentIdx === QUESTIONS.length - 1 ? 0.4 : 1 }}
           >
             NEXT
           </button>

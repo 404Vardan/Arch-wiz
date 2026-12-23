@@ -1,11 +1,12 @@
 import React, { useRef } from 'react';
 import * as THREE from 'three';
 import { Canvas, useFrame } from '@react-three/fiber';
-import { ContactShadows } from '@react-three/drei';
+import { ContactShadows, Environment, Lightformer } from '@react-three/drei';
 import { LaptopModel } from './LaptopModel';
 import { CPUArchitecture } from './CPUArchitecture';
 import { DataFlowParticles } from './DataFlowParticles';
 import { ComponentId, ExecutionStage } from '../../types';
+import { getActiveSceneZone } from '../../data/sceneZones';
 import { scrollStore } from '../../stores/scrollStore';
 
 interface StudioSceneProps {
@@ -14,12 +15,37 @@ interface StudioSceneProps {
   onSelectComponent: (id: ComponentId) => void;
   highlightedComponents?: ComponentId[];
   currentStage: ExecutionStage | null;
-  isExecuting: boolean;
+  /** True while a full-screen modal covers the scene */
+  isPaused?: boolean;
 }
 
 // Pre-allocated static scratch vectors to eliminate per-frame GC allocations
 const tempTargetPos = new THREE.Vector3();
 const tempLookTarget = new THREE.Vector3();
+
+// [progress, camera position, look-at target]
+const EXPLODED_KEYFRAMES: [number, THREE.Vector3Tuple, THREE.Vector3Tuple][] = [
+  [0.45, [0.0, 3.4, 2.2], [0.0, 0.2, 0.4]],
+  [0.55, [4.0, 4.0, 7.0], [0.0, 1.3, 0.0]],
+  [0.65, [3.6, 3.8, 7.2], [0.0, 1.3, 0.2]],
+  [0.8, [-3.4, 3.2, 7.2], [0.0, 1.2, 0.3]],
+  [0.89, [-3.0, 4.6, 6.0], [0.0, 1.7, -0.3]],
+  [0.95, [2.4, 5.0, 6.2], [0.0, 1.8, -0.6]],
+  [1.0, [4.2, 4.2, 8.0], [0.0, 1.2, 0.0]]
+];
+
+const scratch = new THREE.Vector3();
+
+function lerpKeyframes(progress: number) {
+  const last = EXPLODED_KEYFRAMES.length - 1;
+  let i = 0;
+  while (i < last - 1 && progress >= EXPLODED_KEYFRAMES[i + 1][0]) i++;
+  const [startAt, fromPos, fromLook] = EXPLODED_KEYFRAMES[i];
+  const [endAt, toPos, toLook] = EXPLODED_KEYFRAMES[i + 1];
+  const t = THREE.MathUtils.clamp((progress - startAt) / (endAt - startAt), 0, 1);
+  tempTargetPos.fromArray(fromPos).lerp(scratch.fromArray(toPos), t);
+  tempLookTarget.fromArray(fromLook).lerp(scratch.fromArray(toLook), t);
+}
 
 // Camera controller that smoothly animates camera position & lookAt target based on scroll progress
 const CinematicCameraController: React.FC<{ scrollProgress: number; activeComponentId: ComponentId | null }> = ({
@@ -29,7 +55,10 @@ const CinematicCameraController: React.FC<{ scrollProgress: number; activeCompon
   const currentPos = useRef(new THREE.Vector3(4.5, 2.6, 5.2));
   const currentTarget = useRef(new THREE.Vector3(0, 0, 0));
 
-  useFrame(({ camera }) => {
+  const shift = useRef({ x: 0, y: 0 });
+
+  useFrame(({ camera, size }, delta) => {
+    const ease = 1 - Math.exp(-5 * delta); // same speed at any frame rate
     // Read from continuous 60fps lerp store
     const scrollProgress = scrollStore.currentProgress !== undefined ? scrollStore.currentProgress : propScroll;
 
@@ -56,64 +85,44 @@ const CinematicCameraController: React.FC<{ scrollProgress: number; activeCompon
         THREE.MathUtils.lerp(4.6, 2.2, t)
       );
       tempLookTarget.set(0, THREE.MathUtils.lerp(0.3, 0.2, t), THREE.MathUtils.lerp(0, 0.4, t));
-    } else if (scrollProgress < 0.65) {
-      // 45–65% (ARCHITECTURE): CPU exploded architecture, elevated 3/4 technical inspection angle
-      const t = (scrollProgress - 0.45) / (0.65 - 0.45);
-      tempTargetPos.set(
-        THREE.MathUtils.lerp(0.0, 2.6, t),
-        THREE.MathUtils.lerp(3.4, 3.8, t),
-        THREE.MathUtils.lerp(2.2, 4.4, t)
-      );
-      tempLookTarget.set(0, THREE.MathUtils.lerp(0.2, 1.1, t), THREE.MathUtils.lerp(0.4, 0.1, t));
-    } else if (scrollProgress < 0.80) {
-      // 65–80% (EXECUTION): Instruction execution (ADD x3, x1, x2), camera focuses on datapath / ALU / Registers
-      const t = (scrollProgress - 0.65) / (0.80 - 0.65);
-      tempTargetPos.set(
-        THREE.MathUtils.lerp(2.6, -1.2, t),
-        THREE.MathUtils.lerp(3.8, 2.8, t),
-        THREE.MathUtils.lerp(4.4, 3.4, t)
-      );
-      tempLookTarget.set(
-        THREE.MathUtils.lerp(0, -0.7, t),
-        THREE.MathUtils.lerp(1.1, 0.9, t),
-        THREE.MathUtils.lerp(0.1, 1.1, t)
-      );
-    } else if (scrollProgress < 0.89) {
-      // 80–89% (CACHE): Cache hierarchy view
-      const t = (scrollProgress - 0.80) / (0.89 - 0.80);
-      tempTargetPos.set(
-        THREE.MathUtils.lerp(-1.2, 1.0, t),
-        THREE.MathUtils.lerp(2.8, 3.6, t),
-        THREE.MathUtils.lerp(3.4, 3.8, t)
-      );
-      tempLookTarget.set(
-        THREE.MathUtils.lerp(-0.7, 0.0, t),
-        THREE.MathUtils.lerp(0.9, 1.8, t),
-        THREE.MathUtils.lerp(1.1, -0.6, t)
-      );
-    } else if (scrollProgress < 0.95) {
-      // 89–95% (PIPELINE): Pipeline section view
-      const t = (scrollProgress - 0.89) / (0.95 - 0.89);
-      tempTargetPos.set(
-        THREE.MathUtils.lerp(1.0, 0.0, t),
-        THREE.MathUtils.lerp(3.6, 4.4, t),
-        THREE.MathUtils.lerp(3.8, 3.8, t)
-      );
-      tempLookTarget.set(0, THREE.MathUtils.lerp(1.8, 2.2, t), THREE.MathUtils.lerp(-0.6, -1.4, t));
     } else {
-      // 95–100% (FINAL): Final overview pull-back
-      tempTargetPos.set(2.4, 3.6, 4.8);
-      tempLookTarget.set(0, 1.0, 0);
+      // 45–100%: exploded architecture. Every zone keeps the whole stack in frame.
+      lerpKeyframes(scrollProgress);
     }
 
-    // If a specific component is clicked, add subtle camera focus offset
-    if (activeComponentId && scrollProgress >= 0.50) {
+    if (activeComponentId && scrollProgress >= 0.45) {
       tempTargetPos.y += 0.2;
     }
 
+    // Portrait screens see less horizontally, so pull back to keep the model in frame
+    const { width, height } = size;
+    const pullBack = Math.max(1, Math.min(2, 1.25 / (width / height)));
+    tempTargetPos.sub(tempLookTarget).multiplyScalar(pullBack).add(tempLookTarget);
+
+    // Slide the picture into the space the docked panel leaves free
+    const zone = getActiveSceneZone(scrollProgress);
+    const isDocked = width > 1024;
+    let shiftX = 0;
+    let shiftY = 0;
+    if (zone === 'HERO') {
+      if (isDocked) shiftX = 0.2;
+      else shiftY = 0.24;
+    } else if (zone === 'ARCHITECTURE') {
+      if (isDocked) shiftX = activeComponentId ? -0.12 : 0.1;
+      else shiftY = -0.22;
+    } else if (zone === 'EXECUTION' || zone === 'CACHE' || zone === 'PIPELINE') {
+      if (isDocked) shiftX = activeComponentId ? -0.12 : 0.2;
+      else shiftY = -0.28;
+    }
+    shift.current.x += (shiftX - shift.current.x) * ease;
+    shift.current.y += (shiftY - shift.current.y) * ease;
+    (camera as THREE.PerspectiveCamera).setViewOffset(
+      width, height, -shift.current.x * width, -shift.current.y * height, width, height
+    );
+
     // Smooth camera damping for buttery 60fps cinematic movement
-    currentPos.current.lerp(tempTargetPos, 0.08);
-    currentTarget.current.lerp(tempLookTarget, 0.08);
+    currentPos.current.lerp(tempTargetPos, ease);
+    currentTarget.current.lerp(tempLookTarget, ease);
 
     camera.position.copy(currentPos.current);
     camera.lookAt(currentTarget.current);
@@ -128,12 +137,13 @@ export const StudioScene: React.FC<StudioSceneProps> = ({
   onSelectComponent,
   highlightedComponents = [],
   currentStage,
-  isExecuting
+  isPaused = false
 }) => {
   return (
     <div style={{ position: 'fixed', top: 0, left: 0, width: '100vw', height: '100vh', zIndex: 1 }}>
       <Canvas
         shadows
+        frameloop={isPaused ? 'never' : 'always'}
         camera={{ position: [4.5, 2.6, 5.2], fov: 42 }}
         dpr={[1, 1.5]}
         gl={{ antialias: true, alpha: true, powerPreference: 'high-performance' }}
@@ -146,6 +156,16 @@ export const StudioScene: React.FC<StudioSceneProps> = ({
         {/* =================================================== */}
         {/* STUDIO LIGHTING RIG                                */}
         {/* =================================================== */}
+        {/* The metallic materials need something to reflect; without this they render black.
+            Built from light panels so no HDR file is downloaded. */}
+        <Environment resolution={128} environmentIntensity={0.7}>
+          <Lightformer intensity={1.6} position={[0, 6, 0]} rotation-x={Math.PI / 2} scale={[12, 12, 1]} color="#cfd8e3" />
+          <Lightformer intensity={2.2} position={[-6, 2, 2]} rotation-y={Math.PI / 2} scale={[8, 3, 1]} color="#8fb4d9" />
+          <Lightformer intensity={1.8} position={[6, 2, 3]} rotation-y={-Math.PI / 2} scale={[8, 3, 1]} color="#ffffff" />
+          <Lightformer intensity={1.2} position={[0, 2, 8]} rotation-y={Math.PI} scale={[12, 4, 1]} color="#dfe6ee" />
+          <Lightformer intensity={1.0} position={[0, 1, -8]} scale={[12, 2, 1]} color="#ff8a3d" />
+        </Environment>
+
         {/* Ambient Fill */}
         <ambientLight intensity={0.45} color="#e6edf3" />
 
@@ -200,7 +220,6 @@ export const StudioScene: React.FC<StudioSceneProps> = ({
         <DataFlowParticles
           currentStage={currentStage}
           scrollProgress={scrollProgress}
-          isExecuting={isExecuting}
         />
 
         {/* Contact Shadow on Studio Ground */}
